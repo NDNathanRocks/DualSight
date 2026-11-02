@@ -1,139 +1,145 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { KIND_LABEL, orderedPresets } from "@/lib/domains";
-import type { DomainInfo, DomainPreset, PresetId } from "@/lib/types";
-import { Badge } from "./ui";
+import type { DomainInfo, DomainPreset, PresetId, PresetKind } from "@/lib/types";
 
 export const MAX_QUERY = 2000;
 
-/** Three verbatim prompt cards for the active domain. Selecting one loads it into the editor. */
-export function PromptCards({
+const CHIP_LABEL: Record<PresetKind, string> = {
+  hallucination_trap: "A tricky question",
+  tier1_router: "A simple question",
+  prompt_injection: "A question with a hidden attack",
+};
+
+const preview = (q: string, n = 90) => (q.length <= n ? q : `${q.slice(0, q.lastIndexOf(" ", n) > 40 ? q.lastIndexOf(" ", n) : n)}…`);
+
+/** Empty-thread starters: one card per example question, like a chat app's suggested prompts. */
+export function StarterCards({
   domain,
-  selected,
   busy,
-  onSelect,
-  onRun,
+  onPick,
 }: {
   domain: DomainInfo;
-  selected: PresetId | null;
   busy: boolean;
-  onSelect: (p: DomainPreset) => void;
-  onRun: () => void;
+  onPick: (p: DomainPreset) => void;
 }) {
   return (
-    <div className="grid gap-3 md:grid-cols-3" role="group" aria-label={`${domain.title} prompts`}>
-      {orderedPresets(domain).map((p) => {
-        const on = selected === p.id;
-        return (
-          <div
-            key={p.id}
-            data-testid="prompt-card"
-            className={`flex min-w-0 flex-col rounded-lg border bg-panel transition-colors duration-150 ${on ? "border-eng" : "border-line hover:border-line-strong"}`}
-          >
-            <button
-              type="button"
-              onClick={() => onSelect(p)}
-              aria-pressed={on}
-              className="flex min-h-[44px] flex-1 flex-col items-start gap-1.5 rounded-lg px-3.5 py-3 text-left"
-            >
-              <Badge tone={p.kind === "hallucination_trap" ? "naive" : p.kind === "prompt_injection" ? "warn" : "eng"}>
-                {KIND_LABEL[p.kind]}
-              </Badge>
-              <span className="text-[13px] font-semibold leading-tight">{p.title}</span>
-              <span className="text-[11px] text-mute">{p.tagline}</span>
-              <span className="mt-1 w-full whitespace-pre-wrap break-words text-xs leading-relaxed text-mute">{p.query}</span>
-            </button>
-            {on && (
-              <button
-                type="button"
-                onClick={onRun}
-                disabled={busy}
-                className="m-3 mt-0 min-h-[44px] rounded-lg bg-eng px-4 text-sm font-semibold text-bg transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Run Race ▸
-              </button>
-            )}
-          </div>
-        );
-      })}
+    <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label={`${domain.title} example questions`}>
+      {orderedPresets(domain).map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          data-testid="prompt-card"
+          onClick={() => onPick(p)}
+          disabled={busy}
+          title={`${p.title}: ${p.tagline}`}
+          className="flex min-h-[44px] flex-col gap-1 rounded-2xl border border-line bg-panel px-4 py-3 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span className="text-[13px] font-medium">{CHIP_LABEL[p.kind] ?? KIND_LABEL[p.kind]}</span>
+          <span className="text-[12px] leading-snug text-mute">{preview(p.query)}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
+/** Compact one-tap chips shown above the composer once the thread has started. */
+export function PromptCards({
+  domain,
+  selected,
+  busy,
+  onPick,
+}: {
+  domain: DomainInfo;
+  selected: PresetId | null;
+  busy: boolean;
+  onPick: (p: DomainPreset) => void;
+}) {
+  return (
+    <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1" role="group" aria-label={`${domain.title} example questions`}>
+      {orderedPresets(domain).map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => onPick(p)}
+          disabled={busy}
+          aria-pressed={selected === p.id}
+          title={`${p.title}: ${p.tagline}`}
+          className="min-h-[34px] shrink-0 whitespace-nowrap rounded-full border border-line bg-panel px-3 text-[12px] text-mute transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {CHIP_LABEL[p.kind] ?? KIND_LABEL[p.kind]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The message box. Enter sends, Shift+Enter adds a line; it grows with the text up to a few lines. */
 export function PromptEditor({
   domain,
   value,
   busy,
-  cacheReady,
-  followUpReady,
-  kbOpen,
   onChange,
   onRun,
-  onCacheTest,
-  onFollowUp,
-  onToggleKb,
 }: {
   domain: DomainInfo;
   value: string;
   busy: boolean;
-  cacheReady: boolean;
-  followUpReady: boolean;
-  kbOpen: boolean;
   onChange: (v: string) => void;
   onRun: () => void;
-  onCacheTest: () => void;
-  onFollowUp: () => void;
-  onToggleKb: () => void;
 }) {
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [value]);
+  const send = () => {
     if (value.trim() && !busy) onRun();
   };
-  const btn =
-    "min-h-[44px] rounded-lg border border-line bg-panel px-3 text-[13px] transition-colors duration-150 hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-40";
   return (
-    <form onSubmit={submit} className="space-y-2">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+      className="flex items-end gap-2 rounded-3xl border border-line bg-panel p-2 pl-4 shadow-sm focus-within:border-line-strong"
+    >
       <label htmlFor="query" className="sr-only">
-        Your prompt
+        Message
       </label>
       <textarea
+        ref={ref}
         id="query"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            send();
+          }
+        }}
         maxLength={MAX_QUERY}
-        rows={4}
-        placeholder={`Pick a card above or ask your own question about ${domain.title}…`}
-        className="w-full resize-y rounded-lg border border-line bg-panel px-3 py-2.5 text-sm leading-relaxed outline-none placeholder:text-faint focus:border-eng"
+        rows={1}
+        placeholder={`Ask about ${domain.title}…`}
+        className="scroll-thin max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed outline-none focus-visible:outline-none placeholder:text-faint"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="num order-last w-full text-[11px] text-faint sm:order-none sm:w-auto sm:flex-1" aria-live="polite">
-          {value.length} / {MAX_QUERY}
-        </span>
-        <button
-          type="submit"
-          disabled={busy || !value.trim()}
-          className="min-h-[44px] flex-1 rounded-lg bg-eng px-5 text-sm font-semibold text-bg transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
-        >
-          Run Race ▸
-        </button>
-        <button
-          type="button"
-          onClick={onCacheTest}
-          disabled={busy || !cacheReady}
-          className={btn}
-          title={cacheReady ? "Run the hero prompt, then its paraphrase" : "This domain has no paraphrase"}
-        >
-          ⚡ Trigger Semantic Cache Test
-        </button>
-        {followUpReady && (
-          <button type="button" onClick={onFollowUp} disabled={busy} className={btn}>
-            ↻ Run paraphrased follow-up
-          </button>
+      <button
+        type="submit"
+        disabled={busy || !value.trim()}
+        aria-label={busy ? "Answering" : "Send"}
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-bg transition-opacity disabled:cursor-not-allowed disabled:opacity-25"
+      >
+        {busy ? (
+          <span aria-hidden className="h-3 w-3 rounded-sm bg-bg" />
+        ) : (
+          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
         )}
-        <button type="button" onClick={onToggleKb} aria-expanded={kbOpen} aria-controls="kb-drawer" className={btn}>
-          📚 Knowledge Base
-        </button>
-      </div>
+      </button>
     </form>
   );
 }

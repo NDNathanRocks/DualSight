@@ -28,7 +28,9 @@ class Settings(BaseSettings):
     cost_ratio_8b: float = 1 / 15  # per-token price of the 8B tier relative to 70B (enterprise cost model)
 
     # --- Groq parity policy (docs/contract-v2.md section 5) ---
-    groq_retry_budget_s: float = 8.0  # total time a call may spend backing off / queueing before the race degrades
+    # Total time a call may spend queueing / backing off before the race degrades. Free-tier keys allow 8k
+    # tokens/min and a full race uses ~4.5k, so a race started right after another needs ~20-30 s of refill.
+    groq_retry_budget_s: float = 45.0
     groq_backoff_base_s: float = 0.5  # 0.5 -> 1 -> 2 s, capped by the budget and floored by retry-after
     groq_max_retries: int = 3
     groq_concurrency: int = 2  # asyncio.Semaphore per race

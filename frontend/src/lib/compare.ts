@@ -4,9 +4,9 @@ import type { ModelMode, VerdictData } from "./types";
 type AnyRun = NaiveRun | EngineeredRun;
 
 export const MODEL_LABEL: Record<ModelMode, string> = {
-  "70b": "Llama 3.3 70B Versatile",
-  "8b": "Llama 3.1 8B Instant",
-  auto: "Auto Tiered Routing",
+  "70b": "Large model",
+  "8b": "Small, fast model",
+  auto: "Routed per question",
 };
 
 /** Tokens sent to the model on the first attempt (what the parity meter shows), or null before the payload arrives. */

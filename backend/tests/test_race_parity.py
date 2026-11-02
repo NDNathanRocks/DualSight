@@ -170,3 +170,29 @@ def test_race_id_cannot_dodge_or_borrow_the_live_budget():
     # another client presenting the same id never joins client-a's run
     other = gw.run_for("race-aaaaaaaa", "client-b", False, "naive")
     assert other is not a
+
+
+def test_token_bucket_waits_only_for_the_refill_deficit():
+    """Groq refills limit/60 tokens per second, so a request waits for the shortfall, not a full bucket."""
+    from app.llm.gateway import ModelState
+
+    st = ModelState()
+    st.observe({"x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "1000",
+                "x-ratelimit-reset-tokens": "52.5s"}, now=100.0)
+    # need 3000, have 1000 -> 2000 short at 133.3 tok/s = 15 s (not the 52.5 s full-bucket reset)
+    assert st.wait_for(3000, now=100.0) == pytest.approx(15.0)
+    assert st.wait_for(3000, now=110.0) == pytest.approx(5.0)  # 10 s of refill already happened
+    assert st.wait_for(3000, now=115.0) == 0.0
+    st.reserve(3000, now=115.0)
+    assert st.wait_for(1000, now=115.0) == pytest.approx(7.5)  # the reservation is spent from the bucket
+
+
+def test_race_clock_excludes_provider_queue_time():
+    import time
+
+    from app.sse import Emitter
+
+    em = Emitter("naive")
+    em.event("status", phase="queued", detail="waiting", wait_ms=200)
+    time.sleep(0.25)
+    assert em.ms() < 120  # the 200 ms queue window does not count toward the race time

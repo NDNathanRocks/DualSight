@@ -25,7 +25,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[11px] leading-4 tabular-nums ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] leading-4 tabular-nums ${TONES[tone]} ${className}`}
     >
       {children}
     </span>
@@ -158,15 +158,18 @@ export function Segmented<T extends string>({
   );
 }
 
+/** Plain-language provider wait notice. The 150 ms stagger is an implementation detail and is not shown. */
 export function StatusHint({ hint }: { hint: { phase: string; detail: string; wait_ms: number } | null }) {
-  if (!hint) return null;
-  const word = hint.phase === "retrying" ? "Retrying" : hint.phase === "queued" ? "Queued" : "Staggered";
+  if (!hint || hint.phase === "staggered") return null;
+  const secs = Math.max(1, Math.round(hint.wait_ms / 1000));
+  const text =
+    hint.phase === "retrying"
+      ? `Groq is busy, trying again in ${secs} s`
+      : `Waiting about ${secs} s for Groq's free tier to free up`;
   return (
-    <p role="status" className="flex items-center gap-2 border-b border-line bg-raised px-4 py-2 text-[11px] text-mute">
+    <p role="status" title={hint.detail} className="flex items-center gap-2 px-5 pt-3 text-[12px] text-mute">
       <StatusDot status="active" />
-      <span className="text-warn">{word}</span>
-      <span className="min-w-0 flex-1 truncate">{hint.detail}</span>
-      {hint.wait_ms > 0 && <span className="num text-faint">{(hint.wait_ms / 1000).toFixed(1)} s</span>}
+      <span className="min-w-0 flex-1">{text}</span>
     </p>
   );
 }

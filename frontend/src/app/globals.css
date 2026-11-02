@@ -3,23 +3,43 @@
 @tailwind utilities;
 
 :root {
-  /* Precision Observatory (plan.md A.3). Space-separated RGB triplets so Tailwind can apply alpha. */
-  --bg: 9 10 15; /* #090A0F */
-  --panel: 14 16 23; /* #0E1017 */
-  --raised: 18 21 30; /* #12151E */
-  --line: 30 34 48; /* #1E2230 */
-  --line-strong: 42 48 66; /* #2A3042 */
-  --ink: 230 232 239; /* #E6E8EF */
-  --mute: 139 146 165; /* #8B92A5 */
-  --faint: 91 98 117; /* #5B6275 */
-  --naive: 224 164 88; /* #E0A458 muted amber */
-  --eng: 91 197 167; /* #5BC5A7 muted teal */
-  --good: 76 175 125; /* #4CAF7D */
-  --warn: 212 167 44; /* #D4A72C */
-  --bad: 229 72 77; /* #E5484D */
+  /* Warm paper theme. Space-separated RGB triplets so Tailwind can apply alpha. */
+  --bg: 246 244 239; /* #F6F4EF */
+  --panel: 255 255 255;
+  --raised: 240 237 230; /* #F0EDE6 */
+  --line: 228 223 213; /* #E4DFD5 */
+  --line-strong: 206 199 186;
+  --ink: 31 30 27; /* #1F1E1B */
+  --mute: 104 100 92;
+  --faint: 150 145 135;
+  --naive: 176 86 46; /* #B0562E rust */
+  --eng: 27 107 88; /* #1B6B58 deep green */
+  --good: 34 125 76;
+  --warn: 160 104 0;
+  --bad: 188 52 45;
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Iowan Old Style", "Charter", "Palatino Linotype", Georgia, serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, monospace;
-  color-scheme: dark;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: 24 23 21;
+    --panel: 32 31 28;
+    --raised: 40 38 35;
+    --line: 54 52 48;
+    --line-strong: 76 73 67;
+    --ink: 236 233 226;
+    --mute: 168 163 153;
+    --faint: 122 118 110;
+    --naive: 226 142 100;
+    --eng: 108 198 170;
+    --good: 110 194 138;
+    --warn: 222 172 72;
+    --bad: 238 112 102;
+    color-scheme: dark;
+  }
 }
 
 html,
@@ -44,7 +64,28 @@ html[data-embed="true"] body {
 }
 
 ::selection {
-  background: rgb(var(--eng) / 0.25);
+  background: rgb(var(--eng) / 0.2);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 220ms ease-out both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .scroll-thin {
@@ -80,7 +121,6 @@ html[data-embed="true"] body {
 
 /* Every number is tabular so counters never jitter. */
 .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

@@ -55,31 +55,55 @@ class ModelState:
 
     blocked_until: float = 0.0  # monotonic; set from retry-after on a 429
     remaining_tokens: int | None = None
-    reset_at: float = 0.0
+    reset_at: float = 0.0  # when the bucket is full again (x-ratelimit-reset-tokens)
+    limit_tokens: int | None = None  # tokens per minute; Groq refills continuously at limit/60 per second
+    observed_at: float = 0.0
 
     def observe(self, headers: dict[str, str], now: float) -> None:
         rem = headers.get("x-ratelimit-remaining-tokens")
         reset = parse_duration(headers.get("x-ratelimit-reset-tokens"))
-        if rem is not None:
-            try:
+        lim = headers.get("x-ratelimit-limit-tokens")
+        try:
+            if lim is not None:
+                self.limit_tokens = int(float(lim)) or None
+            if rem is not None:
                 self.remaining_tokens = int(float(rem))
                 self.reset_at = now + (reset or 0.0)
-            except ValueError:
-                pass
+                self.observed_at = now
+        except ValueError:
+            pass
+
+    def available(self, now: float) -> float | None:
+        if self.remaining_tokens is None:
+            return None
+        if now >= self.reset_at:
+            return None  # the bucket has refilled; forget stale info
+        if self.limit_tokens:
+            refilled = (now - self.observed_at) * self.limit_tokens / 60
+            return min(float(self.limit_tokens), self.remaining_tokens + refilled)
+        return float(self.remaining_tokens)
 
     def wait_for(self, need: int, now: float) -> float:
-        """Seconds to queue before `need` tokens fit in the bucket (0 when unknown or available)."""
+        """Seconds to queue before `need` tokens fit in the bucket (0 when unknown or available).
+
+        With the per-minute limit known the bucket refills at limit/60 tokens/s, so only the deficit is waited
+        (a 3k-token request on an 8k TPM key waits ~seconds, not until the whole bucket is full again)."""
         wait = max(0.0, self.blocked_until - now)
-        if self.remaining_tokens is not None:
-            if now >= self.reset_at:
-                self.remaining_tokens = None  # the bucket has refilled; forget stale info
-            elif self.remaining_tokens < need:
+        avail = self.available(now)
+        if avail is not None and avail < need:
+            if self.limit_tokens:
+                need = min(need, self.limit_tokens)  # a request bigger than the bucket waits for a full one
+                wait = max(wait, min((need - avail) * 60 / self.limit_tokens, max(0.0, self.reset_at - now)))
+            else:
                 wait = max(wait, self.reset_at - now)
         return wait
 
-    def reserve(self, need: int) -> None:
-        if self.remaining_tokens is not None:
-            self.remaining_tokens = max(0, self.remaining_tokens - need)
+    def reserve(self, need: int, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        avail = self.available(now)
+        if avail is not None:
+            self.remaining_tokens = max(0, int(avail) - need)
+            self.observed_at = now
 
 
 @dataclass
@@ -251,7 +275,11 @@ class LLMGateway:
                 await asyncio.sleep(wait)
 
         model = self.model_name(req)
-        need = sum(estimate_tokens(m["content"]) for m in build_messages(req)) + 250
+        # Reserve what the call will really cost against the TPM bucket: prompt plus the completion it typically
+        # produces (gpt-oss reasoning models spend hidden tokens first; the free-form naive answer runs ~700-1000,
+        # the engineered JSON draft ~100-300). Under-reserving triggers 429s whose retry-after is ~9 s.
+        completion = 900 if req.role == "naive" else 350
+        need = sum(estimate_tokens(m["content"]) for m in build_messages(req)) + completion
         t0 = time.monotonic()
         attempt = 0
         started = False
@@ -262,11 +290,14 @@ class LLMGateway:
                 return
             state = self._state(model)
             wait = state.wait_for(need, time.monotonic())
-            if wait > 0:
+            # Under 50 ms is noise (and asyncio timers can fire a few ms early on Windows, which would otherwise
+            # spin here); Groq answers a 429 at worst and the retry path handles it.
+            if wait > 0.05:
                 if time.monotonic() - t0 + wait > s.groq_retry_budget_s:
                     run.degrade("rate_limited")
                     continue
-                yield Status("queued", f"Queued for Groq token budget ({model})", int(wait * 1000))
+                wait += 0.05
+                yield Status("queued", f"Waiting for Groq capacity ({model})", int(wait * 1000))
                 await asyncio.sleep(wait)
                 continue
             state.reserve(need)

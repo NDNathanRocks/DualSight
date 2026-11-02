@@ -6,7 +6,7 @@ import { fetchDomains, getSessionId } from "@/lib/api";
 import type { CitationFocus, CitationTarget } from "@/lib/citations";
 import { B2B_DOMAIN, DEFAULT_DOMAIN, STATIC_DOMAINS, cachePreset, findDomain, heroPreset } from "@/lib/domains";
 import { MOCK, MOCK_FLAVORS, getMockFlavor, setMockFlavor } from "@/lib/mock";
-import { engineeredReducer, initialEngineered, initialNaive, naiveReducer } from "@/lib/reducer";
+import { engineeredReducer, initialEngineered, initialNaive, naiveReducer, type EngineeredRun, type NaiveRun } from "@/lib/reducer";
 import { addRace, emptyScoreboard, parseScoreboard, type Scoreboard as Board } from "@/lib/scoreboard";
 import { markVisited, newRaceId, readVisited, shouldShowNudge } from "@/lib/session";
 import type { ContextMode, Domain, DomainInfo, DomainPreset, ModelMode, PresetId, RaceRequest } from "@/lib/types";
@@ -14,21 +14,17 @@ import { TOUR } from "@/lib/brand";
 import { useEmbedResize } from "@/lib/useEmbedResize";
 import { useTour } from "@/lib/useTour";
 import { useRace, useRunClock } from "@/lib/useRace";
-import { B2BNudge, DegradedBanner } from "./Banners";
+import { B2BNudge } from "./Banners";
+import { ChatTurn } from "./ChatTurn";
 import { DomainSwitcher } from "./DomainSwitcher";
-import { EngineeredPanel } from "./EngineeredPanel";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
-import { NaivePanel } from "./NaivePanel";
-import { ParityStrip } from "./ParityStrip";
-import { PayloadDrawer } from "./PayloadDrawer";
-import { PromptCards, PromptEditor } from "./PromptCards";
+import { PromptCards, PromptEditor, StarterCards } from "./PromptCards";
 import { RaceConfigBar } from "./RaceConfigBar";
 import { Scoreboard } from "./Scoreboard";
 import { PitchTour } from "./PitchTour";
-import { ValuePitch } from "./ValuePitch";
-import { VerdictBar } from "./VerdictBar";
 
 const BOARD_KEY = "aegis:scoreboard";
+const MAX_HISTORY = 12;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 interface LastRun {
@@ -36,6 +32,14 @@ interface LastRun {
   variant: "primary" | "paraphrase";
   domain: Domain;
   query: string;
+}
+
+/** A finished exchange, frozen so the thread can scroll back through it. */
+interface Turn {
+  id: number;
+  query: string;
+  naive: NaiveRun;
+  eng: EngineeredRun;
 }
 
 export function RaceArena() {
@@ -46,8 +50,7 @@ export function RaceArena() {
   const engClock = useRunClock(eng.state.status, eng.state.totalMs);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const configRef = useRef<HTMLElement>(null);
-  const payloadRef = useRef<HTMLDivElement>(null);
+  const currentRef = useRef<HTMLElement>(null);
 
   const [domains, setDomains] = useState<DomainInfo[]>(STATIC_DOMAINS);
   const [domainId, setDomainId] = useState<Domain>(DEFAULT_DOMAIN);
@@ -58,11 +61,10 @@ export function RaceArena() {
   const [board, setBoard] = useState<Board>(emptyScoreboard);
   const [kbOpen, setKbOpen] = useState(false);
   const [kbFocus, setKbFocus] = useState<CitationFocus | null>(null);
-  const openCitation = useCallback((c: CitationTarget) => {
-    setKbFocus({ ...c, nonce: Date.now() });
-    setKbOpen(true);
-  }, []);
-  const [payloadOpen, setPayloadOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [history, setHistory] = useState<Turn[]>([]);
+  /** Whether the live turn belongs to the visible thread (a new chat hides it until the next question). */
+  const [showCurrent, setShowCurrent] = useState(false);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [visited, setVisited] = useState<Domain[]>([]);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
@@ -73,6 +75,19 @@ export function RaceArena() {
   const chain = useRef(0); // invalidates an in-flight "cache test" sequence when the user starts something else
 
   const domain = useMemo(() => findDomain(domains, domainId), [domains, domainId]);
+
+  // Latest values for callbacks that run across awaits (the cache test and the tour start several races in a row).
+  const latest = useRef({ naive: naive.state, eng: eng.state, lastRun, showCurrent });
+  latest.current = { naive: naive.state, eng: eng.state, lastRun, showCurrent };
+
+  const openCitation = useCallback((c: CitationTarget) => {
+    setKbFocus({ ...c, nonce: Date.now() });
+    setKbOpen(true);
+  }, []);
+  const toggleDocs = useCallback(() => {
+    setKbFocus(null);
+    setKbOpen((o) => !o);
+  }, []);
 
   // --- bootstrap -------------------------------------------------------------------------------
   useEffect(() => {
@@ -128,16 +143,24 @@ export function RaceArena() {
     }
   }, []);
 
-  // --- running races ----------------------------------------------------------------------------
+  // --- asking -----------------------------------------------------------------------------------
   const busy = naive.state.status === "running" || eng.state.status === "running";
   const finished = naive.state.status === "done" && eng.state.status === "done";
-  const degraded = naive.state.degraded || eng.state.degraded;
-  const raceDomainMatches = lastRun?.domain === domainId;
 
   const race = useCallback(
     async (q: string, presetId: PresetId | null, variant: "primary" | "paraphrase") => {
+      // The exchange on screen moves up into the thread before the new one starts.
+      const prev = latest.current;
+      if (prev.showCurrent && prev.lastRun && prev.naive.status !== "idle") {
+        const turn: Turn = { id: runSeq.current, query: prev.lastRun.query, naive: prev.naive, eng: prev.eng };
+        setHistory((h) => [...h, turn].slice(-MAX_HISTORY));
+      }
       runSeq.current += 1;
       setLastRun({ presetId, variant, domain: domainId, query: q });
+      setShowCurrent(true);
+      setQuery("");
+      setOptionsOpen(false);
+      window.setTimeout(() => currentRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
       const req: RaceRequest = {
         query: q,
         domain: domainId,
@@ -162,22 +185,40 @@ export function RaceArena() {
     void race(q, preset ? preset.id : null, "primary");
   }, [query, busy, domain, selected, race]);
 
-  const selectPreset = useCallback((p: DomainPreset) => {
-    setSelected(p.id);
-    setQuery(p.query);
-  }, []);
+  const pickPreset = useCallback(
+    (p: DomainPreset) => {
+      if (busy) return;
+      setSelected(p.id);
+      chain.current += 1;
+      void race(p.query, p.id, "primary");
+    },
+    [busy, race],
+  );
 
-  const switchDomain = useCallback((d: Domain, fillHero = false) => {
+  const newChat = useCallback(() => {
     chain.current += 1;
-    setDomainId(d);
-    const info = findDomain(domains, d);
-    const hero = fillHero ? heroPreset(info) : undefined;
-    setSelected(hero ? hero.id : null);
-    setQuery(hero ? hero.query : "");
-    setPayloadOpen(false);
+    setHistory([]);
+    setShowCurrent(false);
+    setSelected(null);
+    setQuery("");
     setKbOpen(false);
     setKbFocus(null);
-  }, [domains]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  /** A different topic starts a fresh conversation. */
+  const switchDomain = useCallback(
+    (d: Domain, fillHero = false) => {
+      newChat();
+      setDomainId(d);
+      const hero = fillHero ? heroPreset(findDomain(domains, d)) : undefined;
+      if (hero) {
+        setSelected(hero.id);
+        setQuery(hero.query);
+      }
+    },
+    [domains, newChat],
+  );
 
   const cache = cachePreset(domain);
   const runFollowUp = useCallback(() => {
@@ -190,12 +231,15 @@ export function RaceArena() {
     if (!cache?.paraphrase) return;
     const token = ++chain.current;
     setSelected(cache.id);
-    setQuery(cache.query);
     await race(cache.query, cache.id, "primary");
     await sleep(900);
     if (chain.current !== token) return;
     await race(cache.paraphrase, cache.id, "paraphrase");
   }, [cache, race]);
+
+  const rerun = useCallback(() => {
+    if (lastRun && !busy) void race(lastRun.query, lastRun.presetId, lastRun.variant);
+  }, [lastRun, busy, race]);
 
   // --- pitch mode -------------------------------------------------------------------------------
   const tour = useTour();
@@ -205,20 +249,21 @@ export function RaceArena() {
     const injection = domain.presets.find((p) => p.kind === "prompt_injection");
     const paraphrase = hero && cache?.id === hero.id ? cache.paraphrase : undefined;
     const steps = 2 + (hero ? 2 : 0) + (paraphrase ? 1 : 0) + (injection ? 1 : 0); // intro + end + optional steps
-    // Wait a frame so freshly rendered sections (the verdict) exist before scrolling to them.
+    // The newest match: earlier exchanges stay in the thread above. Wait a frame so fresh sections exist.
     const focus = (selector: string) =>
-      window.setTimeout(() => document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+      window.setTimeout(() => {
+        const all = document.querySelectorAll(selector);
+        all[all.length - 1]?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 80);
     return runTour(async (t) => {
       let n = 0;
       chain.current += 1; // cancel any in-flight cache test
       t.show(++n, steps, TOUR.intro);
-      focus('[aria-labelledby="pitch-title"]');
+      focus("header");
       if (!(await t.wait(9000))) return;
       if (hero) {
         t.show(++n, steps, TOUR.trap);
         setSelected(hero.id);
-        setQuery(hero.query);
-        focus("main");
         await race(hero.query, hero.id, "primary");
         if (!t.alive()) return;
         t.show(++n, steps, TOUR.verdict);
@@ -227,16 +272,12 @@ export function RaceArena() {
       }
       if (hero && paraphrase) {
         t.show(++n, steps, TOUR.cache);
-        setQuery(paraphrase);
-        focus("main");
         await race(paraphrase, hero.id, "paraphrase");
         if (!(await t.wait(7000))) return;
       }
       if (injection) {
         t.show(++n, steps, TOUR.injection);
         setSelected(injection.id);
-        setQuery(injection.query);
-        focus("main");
         await race(injection.query, injection.id, "primary");
         if (!(await t.wait(8000))) return;
       }
@@ -255,41 +296,28 @@ export function RaceArena() {
   }, [autoTour, startTour]);
 
   const followUpReady =
-    !!cache && raceDomainMatches && lastRun?.presetId === cache.id && lastRun.variant === "primary" && eng.state.status === "done";
-
-  const rerun = useCallback(() => {
-    if (lastRun && !busy) void race(lastRun.query, lastRun.presetId, lastRun.variant);
-  }, [lastRun, busy, race]);
+    showCurrent && !!cache && lastRun?.presetId === cache.id && lastRun.variant === "primary" && eng.state.status === "done";
 
   // --- B2B nudge --------------------------------------------------------------------------------
   const showNudge = shouldShowNudge({
-    raceFinished: finished && raceDomainMatches,
+    raceFinished: finished && showCurrent,
     domain: domainId,
     visited,
     dismissed: nudgeDismissed,
   });
   const goB2B = useCallback(() => {
     switchDomain(B2B_DOMAIN, true);
-    requestAnimationFrame(() => {
-      configRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      configRef.current?.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => document.getElementById("query")?.focus());
   }, [switchDomain]);
-
-  // --- payload drawer ---------------------------------------------------------------------------
-  const togglePayload = useCallback(() => setPayloadOpen((o) => !o), []);
-  useEffect(() => {
-    if (payloadOpen) payloadRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [payloadOpen]);
 
   // --- embed: keep the host iframe sized to the content -----------------------------------------
   useEmbedResize(rootRef, embed, [
-    payloadOpen,
     kbOpen,
-    degraded,
+    optionsOpen,
     showNudge,
     domainId,
-    selected,
+    history.length,
+    showCurrent,
     finished,
     naive.state.statusHint,
     eng.state.statusHint,
@@ -297,123 +325,171 @@ export function RaceArena() {
   ]);
 
   const retrievedDocIds = useMemo(() => Array.from(new Set(eng.state.chunks.map((c) => c.doc_id))), [eng.state.chunks]);
-  const configLocked = busy;
+  const empty = history.length === 0 && !showCurrent;
 
   return (
-    <div
-      ref={rootRef}
-      className={`${embed ? "px-2 py-2" : "mx-auto max-w-[1500px] px-4 py-6 sm:px-6"} ${tour.active ? "pb-48 sm:pb-36" : ""}`}
-    >
-      {!embed && (
-        <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="num text-[11px] uppercase tracking-[0.2em] text-eng">DualSight · Live architecture race</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-              <span className="text-naive">Naive AI</span> <span className="text-mute">vs.</span>{" "}
-              <span className="text-eng">Nathan&apos;s Engineered AI</span>
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm text-mute">
-              Same question, same model, two architectures, streamed side by side. Pick a domain and a prompt, then watch
-              where a raw LLM wrapper breaks and what a production pipeline does about it.
-            </p>
+    <div ref={rootRef} className={`flex flex-col ${embed ? "" : "min-h-screen"} ${tour.active ? "pb-48 sm:pb-36" : ""}`}>
+      <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
+        <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+          {!embed && <span className="font-serif text-[17px]">DualSight</span>}
+          <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
+            <DomainSwitcher domains={domains} active={domainId} disabled={busy} onSelect={(d) => switchDomain(d)} />
           </div>
-          <button
-            type="button"
-            onClick={() => void startTour()}
-            disabled={busy || tour.active}
-            className="min-h-[44px] shrink-0 self-start rounded-lg border border-eng/50 bg-eng/10 px-4 text-sm font-semibold text-eng transition-colors hover:bg-eng/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-auto"
-          >
-            ▶ Pitch mode
-          </button>
-        </header>
-      )}
-      {!embed && <ValuePitch />}
+          {!embed && (
+            <nav className="ml-auto flex items-center gap-1 text-[13px] sm:ml-0">
+              {!empty && (
+                <button type="button" onClick={newChat} disabled={busy} className="rounded-full px-3 py-1.5 text-mute hover:bg-raised hover:text-ink disabled:opacity-40">
+                  New chat
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleDocs}
+                aria-expanded={kbOpen}
+                aria-controls="kb-drawer"
+                className="rounded-full px-3 py-1.5 text-mute hover:bg-raised hover:text-ink"
+              >
+                Documents
+              </button>
+              <button
+                type="button"
+                onClick={() => void startTour()}
+                disabled={busy || tour.active}
+                className="rounded-full border border-line px-3 py-1.5 hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Tour
+              </button>
+            </nav>
+          )}
+        </div>
+      </header>
 
-      <div className="space-y-3">
-        <DomainSwitcher domains={domains} active={domainId} disabled={busy} onSelect={(d) => switchDomain(d)} />
-        <p className="text-xs text-mute">{domain.blurb}</p>
-        <RaceConfigBar
-          ref={configRef}
-          contextMode={contextMode}
-          modelMode={modelMode}
-          disabled={configLocked}
-          onContext={setContextMode}
-          onModel={setModelMode}
-        />
-        {MOCK && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line-strong px-3 py-2 text-xs text-mute">
-            <label htmlFor="mock-flavor">Mock stream (NEXT_PUBLIC_MOCK=1)</label>
-            <select
-              id="mock-flavor"
-              defaultValue={getMockFlavor()}
-              onChange={(e) => {
-                setMockFlavor(e.target.value as ReturnType<typeof getMockFlavor>);
-                setMockTick((n) => n + 1);
-              }}
-              className="min-h-[44px] rounded-lg border border-line bg-panel px-2 text-ink"
-            >
-              {MOCK_FLAVORS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
+      <div className="mx-auto w-full max-w-[1100px] flex-1 px-4 sm:px-6">
+        {empty ? (
+          <section className="mx-auto flex max-w-3xl flex-col justify-center py-14 sm:py-20" aria-label="Start">
+            <h1 className="font-serif text-3xl leading-tight sm:text-4xl">What would you like to ask?</h1>
+            <p className="mt-3 text-[15px] text-mute">
+              Every question goes to two assistants at once: a plain chatbot, and DualSight, which looks things up and
+              checks itself before it answers. Same model, same documents. You compare the replies.
+            </p>
+            <p className="mb-3 mt-8 text-[12px] text-faint">Try one of these about {domain.title}</p>
+            <StarterCards domain={domain} busy={busy} onPick={pickPreset} />
+          </section>
+        ) : (
+          <div className="space-y-12 pb-56 pt-8">
+            {history.map((t) => (
+              <ChatTurn
+                key={t.id}
+                query={t.query}
+                naive={t.naive}
+                eng={t.eng}
+                naiveMs={t.naive.totalMs}
+                engMs={t.eng.totalMs}
+                current={false}
+                busy={busy}
+                onCite={openCitation}
+                onShowDocs={toggleDocs}
+              />
+            ))}
+            {showCurrent && lastRun && (
+              <div data-turn="current">
+                <ChatTurn
+                  key={runSeq.current}
+                  ref={currentRef}
+                  query={lastRun.query}
+                  naive={naive.state}
+                  eng={eng.state}
+                  naiveMs={naiveClock}
+                  engMs={engClock}
+                  current
+                  busy={busy}
+                  onCite={openCitation}
+                  onShowDocs={toggleDocs}
+                  onRerun={rerun}
+                />
+                {followUpReady && !busy && (
+                  <p className="mt-3 text-center text-[13px]">
+                    <button type="button" onClick={runFollowUp} className="text-eng underline underline-offset-4">
+                      Ask the same thing in different words
+                    </button>
+                  </p>
+                )}
+              </div>
+            )}
+            {showNudge && <B2BNudge onGo={goB2B} onDismiss={() => setNudgeDismissed(true)} />}
+            {board.races > 0 && <Scoreboard board={board} onReset={resetBoard} />}
           </div>
         )}
-        <PromptCards domain={domain} selected={selected} busy={busy} onSelect={selectPreset} onRun={run} />
-        <PromptEditor
-          domain={domain}
-          value={query}
-          busy={busy}
-          cacheReady={!!cache?.paraphrase}
-          followUpReady={followUpReady}
-          kbOpen={kbOpen}
-          onChange={(v) => {
-            setQuery(v);
-            if (selected && domain.presets.find((p) => p.id === selected)?.query !== v) setSelected(null);
-          }}
-          onRun={run}
-          onCacheTest={() => void runCacheTest()}
-          onFollowUp={runFollowUp}
-          onToggleKb={() => {
-            setKbFocus(null);
-            setKbOpen((o) => !o);
-          }}
-        />
-        <ParityStrip domain={domain} modelMode={modelMode} contextMode={contextMode} naive={naive.state} eng={eng.state} />
       </div>
 
-      <div className="mt-4">{degraded && <DegradedBanner reason={naive.state.degradedReason ?? eng.state.degradedReason} busy={busy} onRerun={rerun} />}</div>
-
-      <main className="grid gap-4 lg:grid-cols-2">
-        <NaivePanel run={naive.state} elapsedMs={naiveClock} inspectOpen={payloadOpen} onInspect={togglePayload} />
-        <EngineeredPanel run={eng.state} elapsedMs={engClock} inspectOpen={payloadOpen} onInspect={togglePayload} onCite={openCitation} />
-      </main>
-
-      <div ref={payloadRef}>
-        <PayloadDrawer open={payloadOpen} naive={naive.state.payloads} engineered={eng.state.payloads} onClose={() => setPayloadOpen(false)} />
+      <div className="sticky bottom-0 z-10 bg-gradient-to-t from-bg from-70% to-transparent pt-6">
+        <div className="mx-auto max-w-3xl space-y-2 px-4 pb-3 sm:px-6">
+          {!empty && <PromptCards domain={domain} selected={selected} busy={busy} onPick={pickPreset} />}
+          {optionsOpen && (
+            <div className="rise rounded-2xl border border-line bg-panel p-4 text-[13px] shadow-sm">
+              <RaceConfigBar
+                contextMode={contextMode}
+                modelMode={modelMode}
+                disabled={busy}
+                onContext={setContextMode}
+                onModel={setModelMode}
+              />
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void runCacheTest()}
+                  disabled={busy || !cache?.paraphrase}
+                  className="rounded-full border border-line px-3.5 py-1.5 hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Test the memory
+                </button>
+                <span className="text-[12px] text-faint">Asks a question, then rewords it, so you can see the answer being reused.</span>
+              </div>
+              {MOCK && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-mute">
+                  <label htmlFor="mock-flavor">Mock stream</label>
+                  <select
+                    id="mock-flavor"
+                    defaultValue={getMockFlavor()}
+                    onChange={(e) => {
+                      setMockFlavor(e.target.value as ReturnType<typeof getMockFlavor>);
+                      setMockTick((n) => n + 1);
+                    }}
+                    className="min-h-[36px] rounded-lg border border-line bg-panel px-2 text-ink"
+                  >
+                    {MOCK_FLAVORS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+          <PromptEditor
+            domain={domain}
+            value={query}
+            busy={busy}
+            onChange={(v) => {
+              setQuery(v);
+              if (selected && domain.presets.find((p) => p.id === selected)?.query !== v) setSelected(null);
+            }}
+            onRun={run}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 text-[11px] text-faint">
+            <button
+              type="button"
+              onClick={() => setOptionsOpen((o) => !o)}
+              aria-expanded={optionsOpen}
+              className="text-mute hover:text-ink"
+            >
+              {optionsOpen ? "Hide options" : "Options"}
+            </button>
+            <span>Checked against an answer key in code. Example documents; not legal, tax or medical advice.</span>
+          </div>
+        </div>
       </div>
-
-      {raceDomainMatches && <VerdictBar naive={naive.state} eng={eng.state} />}
-
-      {showNudge && <B2BNudge onGo={goB2B} onDismiss={() => setNudgeDismissed(true)} />}
-
-      <div className="mt-4">
-        <Scoreboard board={board} onReset={resetBoard} />
-      </div>
-
-      {!embed && (
-        <footer className="mt-8 border-t border-line pt-4 text-xs text-mute">
-          <p>
-            DualSight Retrieval (BM25 + <span className="font-mono">bge-small</span> ONNX, fused with RRF), the semantic cache,
-            Pydantic validation and the RAG-triad scoring always run for real. In <span className="text-warn">DEMO</span>{" "}
-            mode only the LLM text is a deterministic simulation; with a Groq key it is live. Token counts prefixed with{" "}
-            <span className="num">~</span> are estimates; unprefixed counts come from the provider. Cost is priced at a
-            flat $15 per million tokens, with the 8B tier at 1/15 of the 70B price. Answers are checked against rules in
-            code, not by an LLM judge. Demo knowledge bases; not legal, tax or medical advice.
-          </p>
-        </footer>
-      )}
 
       {tour.view && (
         <PitchTour view={tour.view} paused={tour.paused} onPause={tour.togglePause} onNext={tour.next} onExit={tour.exit} />

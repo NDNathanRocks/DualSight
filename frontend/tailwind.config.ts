@@ -19,10 +19,11 @@ const config: Config = {
         bad: "rgb(var(--bad) / <alpha-value>)",
         good: "rgb(var(--good) / <alpha-value>)",
       },
-      borderRadius: { DEFAULT: "4px", md: "4px", lg: "6px", xl: "6px", "2xl": "6px" },
+      borderRadius: { DEFAULT: "4px", md: "6px", lg: "8px", xl: "12px", "2xl": "14px" },
       transitionDuration: { DEFAULT: "150ms" },
       fontFamily: {
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+        serif: ["var(--font-serif)", "Georgia", "serif"],
         mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
       },
     },

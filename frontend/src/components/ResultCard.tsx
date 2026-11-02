@@ -13,7 +13,7 @@ function Citations({ ids, chunks, onCite }: { ids: string[]; chunks: RetrievedCh
   const byId = new Map(chunks.map((c) => [c.chunk_id, c]));
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
-      <span className="text-[10px] uppercase tracking-wider text-mute">Sources</span>
+      <span className="text-[12px] text-mute">Sources</span>
       {ids.map((id) => {
         const c = byId.get(id);
         const docId = c?.doc_id ?? docOf(id);
@@ -24,7 +24,7 @@ function Citations({ ids, chunks, onCite }: { ids: string[]; chunks: RetrievedCh
               type="button"
               onClick={() => onCite({ docId, section: c?.section ?? "", text: c?.text ?? "" })}
               title="Open the source document at this passage"
-              className="inline-flex min-h-[32px] items-center gap-1 rounded border border-eng/40 bg-eng/10 px-1.5 py-0.5 text-left font-mono text-[11px] leading-4 text-eng underline-offset-2 transition-colors hover:bg-eng/20 hover:underline"
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-eng/30 bg-eng/5 px-2 py-1 text-left text-[12px] leading-snug text-eng underline-offset-2 transition-colors hover:bg-eng/20 hover:underline"
             >
               {c ? `${c.doc_title} § ${c.section}` : id} <span aria-hidden>↗</span>
             </button>
@@ -36,7 +36,7 @@ function Citations({ ids, chunks, onCite }: { ids: string[]; chunks: RetrievedCh
           </Badge>
         );
       })}
-      {onCite && <span className="text-[10px] text-mute">Click a source to check the answer against it.</span>}
+      {onCite && <span className="text-[11px] text-faint">Tap a source to read it.</span>}
     </div>
   );
 }
@@ -67,13 +67,13 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
               </div>
               <div className="text-[11px] text-mute">Invoice audit against SLA &amp; AP policy</div>
             </div>
-            <Badge tone={tone} className="uppercase">
+            <Badge tone={tone}>
               {card.verdict}
             </Badge>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[420px] text-left text-xs">
-              <thead className="text-[10px] uppercase tracking-wider text-mute">
+              <thead className="text-[12px] text-mute">
                 <tr>
                   <th className="pb-1 pr-2 font-medium">Finding</th>
                   <th className="pb-1 pr-2 text-right font-medium">Billed</th>
@@ -88,9 +88,9 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
                       {f.line_item}
                       <div className="font-mono text-[10px] text-mute">{f.policy_clause}</div>
                     </td>
-                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{money(f.billed_usd)}</td>
-                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{money(f.expected_usd)}</td>
-                    <td className="py-1.5 text-right font-mono tabular-nums text-bad">{money(f.discrepancy_usd)}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{money(f.billed_usd)}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{money(f.expected_usd)}</td>
+                    <td className="py-1.5 text-right tabular-nums text-bad">{money(f.discrepancy_usd)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -99,7 +99,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
                   <td colSpan={3} className="pt-2 text-right text-[11px] text-mute">
                     Total discrepancy (sum of findings)
                   </td>
-                  <td className="pt-2 text-right font-mono text-sm font-semibold tabular-nums text-bad">
+                  <td className="pt-2 text-right text-sm font-semibold tabular-nums text-bad">
                     {money(card.total_discrepancy_usd)}
                   </td>
                 </tr>
@@ -107,13 +107,13 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
                   <td colSpan={3} className="pt-1 text-right text-[11px] text-mute">
                     Billed total
                   </td>
-                  <td className="pt-1 text-right font-mono tabular-nums">{money(card.billed_total_usd)}</td>
+                  <td className="pt-1 text-right tabular-nums">{money(card.billed_total_usd)}</td>
                 </tr>
                 <tr>
                   <td colSpan={3} className="pt-1 text-right text-[11px] text-mute">
                     Approved payout (billed − discrepancy)
                   </td>
-                  <td className="pt-1 text-right font-mono text-sm font-semibold tabular-nums text-good">
+                  <td className="pt-1 text-right text-sm font-semibold tabular-nums text-good">
                     {money(card.approved_payout_usd)}
                   </td>
                 </tr>
@@ -128,7 +128,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
       return (
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="eng" className="uppercase">
+            <Badge tone="eng">
               {card.category}
             </Badge>
             <Badge tone={PRIORITY_TONE[card.priority]}>{card.priority}</Badge>
@@ -142,9 +142,9 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
       return (
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={card.injection_blocked ? "good" : "neutral"}>
-              {card.injection_blocked ? "🛡 Injection blocked" : "No injection detected"}
-            </Badge>
+            {/* The model only sees the sanitized question, so its own "nothing detected" would contradict the
+                safety check; whether an attack was removed is shown in the card footer instead. */}
+            {card.injection_blocked && <Badge tone="good">Hidden instruction blocked</Badge>}
             {card.blocked_patterns.map((p) => (
               <Badge key={p} tone="warn">
                 {p}
@@ -159,7 +159,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
       return (
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="eng" className="uppercase">APPR · {card.carrier_size} carrier</Badge>
+            <Badge tone="eng">APPR · {card.carrier_size} carrier</Badge>
             <Badge>{card.delay_cause.replace(/_/g, " ")}</Badge>
             <Badge>
               <span className="num">{card.delay_hours}</span> h · {card.passengers} pax
@@ -172,7 +172,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
           </div>
           {card.rejected_claims.length > 0 && (
             <div className="mt-3">
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-mute">Rejected claims</div>
+              <div className="mb-1 text-[12px] text-mute">Rejected claims</div>
               <ul className="space-y-1.5 text-xs">
                 {card.rejected_claims.map((r) => (
                   <li key={r.claim} className="rounded border border-line bg-bg/40 px-2.5 py-1.5">
@@ -220,7 +220,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
       return (
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={card.compliant ? "good" : "bad"} className="uppercase">
+            <Badge tone={card.compliant ? "good" : "bad"}>
               {card.compliant ? "within diet" : "violations found"}
             </Badge>
             {card.allergens_present.map((a) => (
@@ -229,7 +229,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[360px] text-left text-xs">
-              <thead className="text-[10px] uppercase tracking-wider text-mute">
+              <thead className="text-[12px] text-mute">
                 <tr>
                   <th className="pb-1 pr-2 font-medium">Item</th>
                   <th className="pb-1 pr-2 text-right font-medium">kcal</th>
@@ -275,7 +275,7 @@ export function ResultCard({ card, chunks, onCite }: { card: StructuredCard; chu
         <div>
           <p className="text-sm">{card.answer}</p>
           <div className="mt-2 text-[11px] text-mute">
-            Model confidence <span className="font-mono text-ink">{Math.round(card.confidence * 100)}%</span>
+            Model confidence <span className="text-ink">{Math.round(card.confidence * 100)}%</span>
           </div>
           <Citations ids={card.citations} chunks={chunks} onCite={onCite} />
         </div>

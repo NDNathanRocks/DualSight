@@ -4,32 +4,6 @@ import { useState } from "react";
 import { fmtTokens } from "@/lib/format";
 import type { PayloadData, Side } from "@/lib/types";
 
-export function InspectButton({
-  side,
-  available,
-  open,
-  onClick,
-}: {
-  side: Side;
-  available: boolean;
-  open: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!available}
-      aria-expanded={open}
-      aria-controls="payload-drawer"
-      data-testid={`inspect-${side}`}
-      className="min-h-[44px] w-full rounded-lg border border-line bg-panel px-3 text-[13px] text-mute transition-colors duration-150 hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      Inspect Prompt &amp; Context Tokens
-    </button>
-  );
-}
-
 const SHADES = ["opacity-100", "opacity-70", "opacity-45", "opacity-25"];
 
 function TokenStack({ payload, side }: { payload: PayloadData; side: Side }) {
@@ -135,19 +109,18 @@ export function PayloadDrawer({
 }) {
   return (
     <div
-      id="payload-drawer"
       className={`grid transition-[grid-template-rows] duration-150 ${open ? "mt-4 grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
       aria-hidden={!open}
       inert={!open}
     >
       <div className="min-h-0 overflow-hidden">
-        <section aria-label="Prompt and context payloads" className="rounded-lg border border-line bg-panel p-3">
+        <section aria-label="Prompt and context payloads" className="rounded-2xl border border-line bg-panel p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold">Prompt &amp; Context Tokens</h2>
-              <p className="text-[11px] text-mute">Exactly what each side sent to the model. The API key is never part of a payload.</p>
+              <h2 className="font-serif text-lg">The exact prompts sent</h2>
+              <p className="text-[11px] text-mute">Word for word what each side gave the model.</p>
             </div>
-            <button type="button" onClick={onClose} className="min-h-[44px] rounded border border-line px-3 text-xs text-mute hover:text-ink">
+            <button type="button" onClick={onClose} className="min-h-[36px] rounded-full border border-line px-3 text-xs text-mute hover:text-ink">
               Close
             </button>
           </div>

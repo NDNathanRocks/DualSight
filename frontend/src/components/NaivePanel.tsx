@@ -1,19 +1,31 @@
 "use client";
 
-import { useMemo } from "react";
-import { inlineBold, segmentize } from "@/lib/highlight";
-import { fmtMs, fmtTokens, fmtUsd } from "@/lib/format";
+import { Fragment, useMemo, type ReactNode } from "react";
+import { inlineBold, segmentize, type Segment } from "@/lib/highlight";
+import { parseBlocks, type Range } from "@/lib/markdown";
 import type { NaiveRun } from "@/lib/reducer";
-import { Badge, SectionLabel, Stat, StatusHint } from "./ui";
-import { InspectButton } from "./PayloadDrawer";
-import { ModeBadge } from "./ModeBadge";
+import { AnswerShell, MetaLine } from "./AnswerShell";
 
+/** Bold runs plus the `<br>` tags models put inside table cells (shown as line breaks, never as HTML). */
 function Inline({ text }: { text: string }) {
+  const lines = text.split(/<br\s*\/?>/i);
+  if (lines.length > 1) {
+    return (
+      <>
+        {lines.map((l, i) => (
+          <Fragment key={i}>
+            {i > 0 && <br />}
+            <Inline text={l} />
+          </Fragment>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       {inlineBold(text).map((p, i) =>
         p.bold ? (
-          <strong key={i} className="font-semibold text-ink">
+          <strong key={i} className="font-semibold">
             {p.text}
           </strong>
         ) : (
@@ -24,126 +36,122 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function Stage({ label, sub, active, done }: { label: string; sub: string; active: boolean; done: boolean }) {
-  return (
-    <div
-      className={`flex-1 rounded-lg border px-2.5 py-2 text-center transition-colors ${
-        active ? "border-naive bg-naive/10" : done ? "border-line bg-raised" : "border-line bg-panel opacity-60"
-      }`}
-    >
-      <div className="text-xs font-medium">{label}</div>
-      <div className="font-mono text-[10px] text-mute">{sub}</div>
-    </div>
-  );
+/** Segments with their absolute offsets, so any [start, end) range of the reply can be rendered with highlights. */
+function useOffsets(segments: Segment[]) {
+  return useMemo(() => {
+    let at = 0;
+    return segments.map((s) => {
+      const start = at;
+      at += s.text.length;
+      return { ...s, start, end: at };
+    });
+  }, [segments]);
 }
 
-export function NaivePanel({
-  run,
-  elapsedMs,
-  inspectOpen,
-  onInspect,
-}: {
-  run: NaiveRun;
-  elapsedMs: number | null;
-  inspectOpen: boolean;
-  onInspect: () => void;
-}) {
+export function NaivePanel({ run, elapsedMs }: { run: NaiveRun; elapsedMs: number | null }) {
   const claims = useMemo(() => run.analysis?.ungrounded_claims ?? [], [run.analysis]);
   const segments = useMemo(() => segmentize(run.text, claims), [run.text, claims]);
+  const located = useOffsets(segments);
+  const blocks = useMemo(() => parseBlocks(run.text), [run.text]);
   const running = run.status === "running";
   const streaming = running && run.text.length > 0;
 
-  return (
-    <section
-      aria-label="Naive LLM wrapper"
-      className="flex min-w-0 flex-col rounded-2xl border border-naive/30 bg-panel"
-    >
-      <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold text-naive">Naive LLM Wrapper</h2>
-          <p className="text-[11px] text-mute">One prompt, one big model, no safety net</p>
-        </div>
-        <ModeBadge mode={run.mode} reason={run.fallbackReason} provider={run.provider} model={run.model} />
-      </header>
-      <StatusHint hint={run.statusHint} />
-
-      <div className="space-y-4 p-4">
-        <div className="flex items-center gap-1.5" aria-label="Pipeline">
-          <Stage label="Raw Prompt" sub={run.contextMode === "none" ? "no context" : "full KB stuffed"} active={false} done={run.status !== "idle"} />
-          <span aria-hidden className="text-mute">→</span>
-          <Stage label="Heavy 70B LLM" sub={run.model ?? "llama-3.3-70b"} active={running && !streaming} done={streaming || run.status === "done"} />
-          <span aria-hidden className="text-mute">→</span>
-          <Stage label="Unstructured Text" sub="free-form" active={streaming} done={run.status === "done"} />
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 rounded-lg border border-line bg-raised px-3 py-2.5">
-          <Stat label="Elapsed" value={fmtMs(elapsedMs)} />
-          <Stat label="Tokens" value={fmtTokens(run.promptTokens + run.completionTokens, run.tokenSource)} />
-          <Stat label="Cost @ $15/1M" value={fmtUsd(run.costUsd)} />
-        </div>
-
-        <InspectButton side="naive" available={run.payloads.length > 0} open={inspectOpen} onClick={onInspect} />
-
-        <div>
-          <SectionLabel>Raw output</SectionLabel>
-          <div
-            aria-live="off"
-            className={`scroll-thin min-h-[11rem] max-h-[26rem] overflow-y-auto whitespace-pre-wrap rounded-xl border border-line bg-bg/60 p-3 text-[13px] leading-relaxed ${
-              streaming ? "caret" : ""
-            }`}
+  /** The reply text in `r`, with any flagged claim inside it underlined. */
+  const span = (r: Range): ReactNode =>
+    located
+      .filter((s) => s.end > r.start && s.start < r.end)
+      .map((s) => {
+        const text = run.text.slice(Math.max(s.start, r.start), Math.min(s.end, r.end));
+        return s.reasons.length ? (
+          <mark
+            key={s.start}
+            title={s.reasons.join(" · ")}
+            className="cursor-help rounded-sm bg-bad/10 text-inherit underline decoration-bad/70 decoration-wavy underline-offset-4"
           >
-            {run.status === "idle" && <span className="text-mute">Pick a challenge to start the race.</span>}
-            {running && !run.text && <span className="text-mute">Waiting for the model…</span>}
-            {segments.map((s, i) =>
-              s.reasons.length ? (
-                <mark
-                  key={i}
-                  title={s.reasons.join(" · ")}
-                  className="cursor-help rounded-sm bg-bad/20 text-ink underline decoration-bad decoration-wavy underline-offset-2"
-                >
-                  <Inline text={s.text} />
-                </mark>
-              ) : (
-                <Inline key={i} text={s.text} />
-              ),
-            )}
-          </div>
-        </div>
+            <Inline text={text} />
+          </mark>
+        ) : (
+          <Inline key={s.start} text={text} />
+        );
+      });
 
-        {run.analysis && (
-          <div className="space-y-2" aria-label="Failure analysis">
-            <div className="flex flex-wrap gap-1.5">
-              <Badge tone={claims.length ? "bad" : "good"}>
-                {claims.length ? `${claims.length} ungrounded claim${claims.length > 1 ? "s" : ""}` : "No ungrounded claims found"}
-              </Badge>
-              <Badge tone={run.analysis.schema_valid ? "good" : "bad"}>
-                Schema {run.analysis.schema_valid ? "valid" : "invalid"}
-              </Badge>
-            </div>
-            {claims.length > 0 && (
-              <ul className="space-y-1 text-[11px] text-mute">
-                {Array.from(new Set(claims.map((c) => c.reason))).map((r) => (
-                  <li key={r} className="flex gap-1.5">
-                    <span aria-hidden className="text-bad">✕</span>
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {run.analysis.schema_errors.length > 0 && (
-              <p className="text-[11px] text-mute">
-                <span className="text-bad">✕</span> {run.analysis.schema_errors[0]}
-              </p>
-            )}
-          </div>
-        )}
-
-        {run.error && (
-          <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-xs text-bad">
-            {run.error}
-          </p>
-        )}
+  return (
+    <AnswerShell
+      label="Naive LLM wrapper"
+      tone="naive"
+      title="Plain chatbot"
+      subtitle="Reads every document at once, then answers"
+      run={run}
+      footer={
+        <>
+          <MetaLine run={run} elapsedMs={elapsedMs} />
+          {claims.length > 0 && (
+            <span className="text-bad">
+              {claims.length} {claims.length === 1 ? "claim isn't" : "claims aren't"} backed by the documents
+            </span>
+          )}
+        </>
+      }
+    >
+      <div aria-live="off" className={`scroll-thin max-h-[30rem] space-y-2.5 overflow-y-auto text-[14px] leading-relaxed ${streaming ? "caret" : ""}`}>
+        {run.status === "idle" && <span className="text-faint">The plain chatbot&apos;s answer will appear here.</span>}
+        {running && !run.text && <span className="text-mute">Reading everything…</span>}
+        {blocks.map((b, i) => {
+          switch (b.kind) {
+            case "heading":
+              return (
+                <p key={i} className="pt-1 font-semibold">
+                  {span(b.range)}
+                </p>
+              );
+            case "item":
+              return (
+                <div key={i} className="flex gap-2 pl-1">
+                  <span aria-hidden className="shrink-0 text-faint">
+                    {b.ordered ? b.marker : "•"}
+                  </span>
+                  <span className="min-w-0">{span(b.range)}</span>
+                </div>
+              );
+            case "rule":
+              return <hr key={i} className="border-line" />;
+            case "table":
+              return (
+                <div key={i} className="scroll-thin overflow-x-auto rounded-lg border border-line">
+                  <table className="w-full min-w-[28rem] text-left text-[12px] leading-snug">
+                    <thead className="bg-raised/70">
+                      <tr>
+                        {b.header.map((c, j) => (
+                          <th key={j} className="px-2.5 py-1.5 font-medium">
+                            {span(c)}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.rows.map((row, r) => (
+                        <tr key={r} className="border-t border-line align-top">
+                          {row.map((c, j) => (
+                            <td key={j} className="px-2.5 py-1.5">
+                              {span(c)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            default:
+              return (
+                <p key={i} className="whitespace-pre-wrap">
+                  {span(b.range)}
+                </p>
+              );
+          }
+        })}
+        {blocks.length === 0 && run.text && <Fragment>{span({ start: 0, end: run.text.length })}</Fragment>}
       </div>
-    </section>
+    </AnswerShell>
   );
 }

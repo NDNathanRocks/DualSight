@@ -1,94 +1,65 @@
 import { compareRuns, correctAnswerSummary, missingLabels } from "@/lib/compare";
 import { fmtMs, fmtUsd } from "@/lib/format";
 import type { EngineeredRun, NaiveRun } from "@/lib/reducer";
-import type { VerdictData } from "@/lib/types";
-import { Badge } from "./ui";
 
-function Side({ name, tone, verdict }: { name: string; tone: "naive" | "eng"; verdict: VerdictData | null }) {
-  const color = tone === "naive" ? "text-naive" : "text-eng";
-  if (!verdict) {
-    return (
-      <div className="min-w-0">
-        <div className={`text-[11px] uppercase tracking-wider ${color}`}>{name}</div>
-        <div className="text-xs text-mute">No verdict</div>
-      </div>
-    );
-  }
-  const miss = missingLabels(verdict);
-  return (
-    <div className="min-w-0">
-      <div className={`text-[11px] uppercase tracking-wider ${color}`}>{name}</div>
-      <div className="mt-0.5 flex items-center gap-2">
-        <span className={`text-base font-semibold ${verdict.correct ? "text-good" : "text-bad"}`}>
-          {verdict.correct ? "✓ Correct" : "✗ Incorrect"}
-        </span>
-      </div>
-      {miss.length > 0 && <div className="text-[11px] text-mute">Missing: {miss.join(", ")}</div>}
-      {verdict.forbidden_hits.map((h) => (
-        <div key={h.label} className="text-[11px] text-bad">
-          ✕ {h.label}
-        </div>
-      ))}
-    </div>
-  );
+/** Required facts a side's answer didn't contain (only when the answer key applies). */
+function missed(run: NaiveRun | EngineeredRun): string[] {
+  const v = run.verdict;
+  return v && v.key_applies ? missingLabels(v).map((l) => l.toLowerCase()) : [];
 }
 
-function Delta({ label, value, good }: { label: string; value: string; good: boolean | null }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[10px] uppercase tracking-wider text-mute">{label}</div>
-      <div className={`num text-sm ${good === null ? "text-ink" : good ? "text-good" : "text-warn"}`}>{value}</div>
-    </div>
-  );
+function headline(naive: NaiveRun, eng: EngineeredRun): string | null {
+  const n = naive.verdict?.key_applies ? naive.verdict.correct : null;
+  const e = eng.verdict?.key_applies ? eng.verdict.correct : null;
+  if (n === null || e === null) return null;
+  if (e && !n) return "DualSight got it right. The plain chatbot didn't.";
+  if (e && n) return "Both got it right.";
+  if (!e && n) return "The plain chatbot got this one. DualSight missed.";
+  return "Neither got it fully right.";
 }
 
-/** Verdict-first result row: correct answer vs naive vs engineered, with token / ms / $ deltas. */
+/** One sentence verdict, the correct answer, and how the two compared. Checked by rules in code, not another AI. */
 export function VerdictBar({ naive, eng }: { naive: NaiveRun; eng: EngineeredRun }) {
-  if (naive.status !== "done" || eng.status !== "done" || (!naive.verdict && !eng.verdict)) return null;
+  if (naive.status !== "done" || eng.status !== "done") return null;
   const d = compareRuns(naive, eng);
+  const head = headline(naive, eng);
   const answer = correctAnswerSummary(eng.verdict ?? naive.verdict);
-  const keyApplies = (eng.verdict ?? naive.verdict)?.key_applies !== false;
-  const signed = (n: number) => `${n >= 0 ? "-" : "+"}${Math.abs(n).toLocaleString("en-US")}`;
+  const wrong = naive.verdict?.forbidden_hits ?? [];
+  const est = eng.tokenSource === "estimate" || naive.tokenSource === "estimate";
+
+  const parts: string[] = [];
+  if (d.ms !== null && Math.abs(d.ms) >= 50) parts.push(`${fmtMs(Math.abs(d.ms))} ${d.ms > 0 ? "faster" : "slower"}`);
+  if (d.tokens !== 0) parts.push(`${est ? "~" : ""}${Math.abs(d.tokens).toLocaleString("en-US")} ${d.tokens > 0 ? "fewer" : "more"} tokens`);
+  if (Math.abs(d.usd) >= 0.0001) parts.push(`${fmtUsd(Math.abs(d.usd))} ${d.usd > 0 ? "cheaper" : "more expensive"}`);
+
   return (
-    <section aria-label="Verdict" className="mt-4 rounded-lg border border-line bg-panel px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Verdict</h2>
-        <Badge title="Checked against rules in code, not by an LLM judge">rule-checked, no LLM judge</Badge>
-      </div>
-      <p className="mt-2 text-[13px]">
-        <span className="text-mute">Correct answer: </span>
-        {answer ?? <span className="text-mute">answer key not applicable to an edited prompt; numeric grounding only</span>}
-      </p>
-      {!keyApplies && <p className="mt-1 text-[11px] text-warn">Prompt differs from the preset, so only numeric grounding was applied.</p>}
-      <div className="mt-3 grid gap-4 border-t border-line pt-3 sm:grid-cols-2">
-        <Side name="Naive" tone="naive" verdict={naive.verdict} />
-        <Side name="Engineered" tone="eng" verdict={eng.verdict} />
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-3 border-t border-line pt-3">
-        <Delta
-          label="Tokens (eng vs naive)"
-          value={d.tokens === 0 ? "0" : `${signed(d.tokens)}${eng.tokenSource === "estimate" || naive.tokenSource === "estimate" ? " (est.)" : ""}`}
-          good={d.tokens === 0 ? null : d.tokens > 0}
-        />
-        <Delta label="Time" value={d.ms === null ? "-" : `${d.ms >= 0 ? "-" : "+"}${fmtMs(Math.abs(d.ms))}`} good={d.ms === null ? null : d.ms >= 0} />
-        <Delta label="Cost" value={`${d.usd >= 0 ? "-" : "+"}${fmtUsd(Math.abs(d.usd))}`} good={d.usd >= 0} />
-      </div>
-      {naive.verdict && eng.verdict && naive.verdict.correct !== eng.verdict.correct && (
-        <p className="mt-2 text-[12px] text-mute">
-          {eng.verdict.correct ? (
-            <>
-              Naive paid <span className="num text-naive">{fmtUsd(naive.costUsd)}</span> for a wrong answer; Engineered paid{" "}
-              <span className="num text-eng">{fmtUsd(eng.costUsd)}</span> for a correct one.
-            </>
-          ) : (
-            <>
-              Engineered missed this one (<span className="num">{fmtUsd(eng.costUsd)}</span>); Naive got it right for{" "}
-              <span className="num">{fmtUsd(naive.costUsd)}</span>.
-            </>
-          )}
+    <section aria-label="Verdict" className="rise mt-6 text-center">
+      {head && <p className="font-serif text-xl sm:text-2xl">{head}</p>}
+      {answer && (
+        <p className="mt-1 text-[13px] text-mute" title="Checked against an answer key in code, not by another AI">
+          Correct answer: <span className="text-ink">{answer}</span>
         </p>
       )}
-      {(naive.degraded || eng.degraded) && <p className="mt-2 text-[11px] text-warn">Degraded race: shown for reference, not counted on the scoreboard.</p>}
+      {missed(naive).length > 0 && (
+        <p className="mt-1 text-[13px] text-mute">
+          The plain chatbot left out: <span className="text-bad">{missed(naive).join(", ")}</span>
+        </p>
+      )}
+      {missed(eng).length > 0 && (
+        <p className="mt-1 text-[13px] text-mute">
+          DualSight left out: <span className="text-bad">{missed(eng).join(", ")}</span>
+        </p>
+      )}
+      {wrong.length > 0 && (
+        <p className="mt-1 text-[13px] text-mute">
+          The plain chatbot {wrong.length === 1 ? "made this mistake" : "made these mistakes"}:{" "}
+          <span className="text-bad">{wrong.map((h) => h.label).join("; ")}</span>
+        </p>
+      )}
+      {parts.length > 0 && <p className="num mt-2 text-[12px] text-mute">DualSight was {parts.join(" · ")}</p>}
+      {(naive.degraded || eng.degraded) && (
+        <p className="mt-1 text-[12px] text-warn">Simulated run, so it isn&apos;t counted in your session totals.</p>
+      )}
     </section>
   );
 }

@@ -27,7 +27,7 @@ export function DomainSwitcher({
     onSelect(next.id);
   };
   return (
-    <div role="tablist" aria-label="Knowledge domain" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div role="tablist" aria-label="Knowledge domain" className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1">
       {domains.map((d, i) => {
         const on = d.id === active;
         return (
@@ -44,11 +44,10 @@ export function DomainSwitcher({
             title={d.title}
             onClick={() => onSelect(d.id)}
             onKeyDown={(e) => onKey(e, i)}
-            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-              on ? "border-eng bg-raised text-ink" : "border-line bg-panel text-mute hover:border-line-strong hover:text-ink"
+            className={`flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              on ? "bg-raised text-ink" : "text-mute hover:text-ink"
             }`}
           >
-            <span aria-hidden>{d.emoji}</span>
             <span className="truncate font-medium">{SHORT_LABEL[d.id] ?? d.title}</span>
           </button>
         );

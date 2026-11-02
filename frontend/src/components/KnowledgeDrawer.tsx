@@ -119,8 +119,8 @@ export function KnowledgeDrawer({
       >
         <header className="flex items-center justify-between border-b border-line px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">Ground-Truth Knowledge Base</h2>
-            <p className="text-[11px] text-mute">The corpus both sides are judged against</p>
+            <h2 className="font-serif text-lg">Documents</h2>
+            <p className="text-[11px] text-mute">What both assistants can read. Tagged ones were used for the last answer.</p>
           </div>
           <button ref={closeRef} onClick={onClose} aria-label="Close knowledge base" className="min-h-[44px] min-w-[44px] rounded text-mute hover:text-ink">
             ✕
@@ -140,7 +140,7 @@ export function KnowledgeDrawer({
                 <div className="font-medium leading-snug">{d.title}</div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-mute">
                   {d.category}
-                  {retrievedDocIds.includes(d.id) && <Badge tone="eng" title="DualSight passed passages from this document to the model">retrieved</Badge>}
+                  {retrievedDocIds.includes(d.id) && <Badge tone="eng" title="DualSight passed passages from this document to the model">used</Badge>}
                 </div>
               </button>
             ))}

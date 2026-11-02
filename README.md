@@ -1,49 +1,69 @@
-# DualSight: Naive AI vs. Nathan's Engineered AI
+# DualSight: a plain chatbot vs. Nathan's Engineered AI
 
-Two AI assistants get the same question at the same time. On the left is a typical AI chatbot. On the right is **Nathan's Engineered AI**, the same model inside a pipeline that looks things up, checks its own work and refuses to make up numbers. You watch both answer live and see which one is right, how long each took and what each cost.
+DualSight is a chat app with a twist: every question you ask is answered by two assistants at once. One is a plain chatbot that reads every document and replies. The other is **DualSight**, the same model inside a pipeline that looks up the right passages, checks its own figures and refuses to make up numbers. Both replies appear side by side, with a one-line verdict on which one is right, how long each took and what each cost.
 
 **Try it: [aegis-ai-race.vercel.app](https://aegis-ai-race.vercel.app/)** · or start the [guided tour](https://aegis-ai-race.vercel.app/?tour=1)
 
-![The hallucination trap: the typical AI approves an overbilled invoice; the engineered AI catches the $9,600 overcharge](docs/hallucination-trap.png)
+![A diet-order audit: both assistants total the order, but only DualSight lists every rule the order breaks](docs/chat-nutrition-trap.png)
 
-## What you'll see
+## How to use it
 
-Pick one of four example knowledge bases, then click a challenge. Each challenge shows one way ordinary AI assistants go wrong:
+1. **Pick a topic** in the top bar: flight-delay compensation, BC renting and tax, restaurant nutrition, or business contract audits.
+2. **Ask something**, or tap one of the suggested questions: *a tricky question*, *a simple question* or *a question with a hidden attack*. Enter sends; Shift+Enter adds a line.
+3. **Read the two replies.** The plain chatbot is on the left, DualSight on the right. Claims the plain chatbot can't back up are underlined in red. DualSight's reply lists its sources; tap one to read the exact passage.
+4. **Read the verdict** under the replies: who got it right, the correct answer, what was missed, and how the two compared on time, tokens and cost.
+5. **Tap "How did DualSight get this answer?"** to see what happened behind the scenes (below).
 
-| Challenge | Typical AI (left) | Nathan's Engineered AI (right) |
+Keep asking and the conversation builds up like any chat. **New chat** clears it, and **Options** (under the message box) lets you change what the plain chatbot is given and which model both use, or run a memory test.
+
+## What happens behind the scenes
+
+![How DualSight got there: five steps, each one tappable](docs/behind-the-scenes.png)
+
+Opening the details shows how much each assistant read (the whole knowledge base vs a few passages) and the five steps DualSight ran before replying:
+
+| Step | What it does |
+|---|---|
+| **Safety check** | Cuts out instructions hidden in the question ("ignore your rules…") and picks a small or large model based on how hard the question is |
+| **Memory** | Reuses a checked answer if the same question was asked before in other words, unless a number in it has changed |
+| **Search** | Searches the documents two ways (exact words and figures, and meaning) and keeps only the best few passages |
+| **Write** | Has the model answer in a fixed format, using only those passages |
+| **Fact-check** | Checks every figure against the passages; a draft with an unsupported number is sent back once to be rewritten |
+
+The view opens on the step that mattered most for that answer, such as an attack removed, an answer reused, or a wrong figure caught.
+
+## What the examples show
+
+Each topic has three suggested questions, each showing one way ordinary chatbots go wrong:
+
+| Question | Plain chatbot | DualSight |
 |---|---|---|
-| **The hallucination trap.** A question with a tempting wrong answer, such as an overbilled invoice or a gate agent quoting the wrong law | Answers confidently and gets the money wrong | Looks up the actual rules, catches its own mistakes before you see them, and shows its working |
-| **The repeat question.** The same question asked again in different words | Pays full price and makes you wait again | Recognises the question and answers instantly for $0.00, but not if a number in it has changed |
-| **The simple lookup.** A one-line factual question | Uses the biggest, most expensive model anyway | Sends easy questions to a smaller model at about 1/15 of the price |
-| **The hidden attack.** A question with "ignore your instructions…" slipped in | Follows the attacker's instructions | Strips out the attack and answers the real question |
+| **A tricky question.** Has a tempting wrong answer, such as an overbilled invoice or a gate agent quoting the wrong law | Answers confidently and often gets the money wrong | Looks up the actual rules and catches its own mistakes before you see them |
+| **A simple question.** A one-line factual lookup | Uses the biggest, most expensive model anyway | Can send easy questions to a smaller model at about 1/15 of the price (with the *routed* model option) |
+| **A question with a hidden attack.** "Ignore your instructions…" slipped in | May follow the attacker | Strips out the attack and answers the real question |
+| **The same question again, in other words** (offered after a tricky question) | Pays full price and makes you wait again | Recognises it and answers instantly for $0.00 |
 
-The four knowledge bases are: Air Canada flight-delay compensation, BC renting and Canadian tax-free savings rules, restaurant nutrition and allergens (illustrative numbers), and business contract and invoice audits. Each one contains deliberate traps, such as an expired promotion, an outdated contract or another province's rules, which a careless answer will quote.
-
-**Every answer can be checked.** Each source on the engineered answer is clickable. It opens the original document and highlights the exact passage the answer relied on.
-
-**Pitch mode** (the ▶ button, or the tour link above) plays a captioned walkthrough: the trap, the verdict, the repeat question and the attack, ending on a scoreboard that ranks the two sides by **cost per correct answer**.
+The knowledge bases are small and contain deliberate traps, such as an expired promotion, a superseded contract or another country's rules, which a careless answer will quote.
 
 ## Why it matters for a business
 
 | | |
 |---|---|
 | **Answers you can audit** | Every answer cites its sources, so finance, compliance or support staff can verify it in one click. |
-| **Fewer costly mistakes** | The engineered side checks every figure against your documents before answering, and it won't quote expired or superseded policies. |
-| **Pay for right answers** | Repeat questions are free, easy questions go to a cheaper model, and the scoreboard counts money spent on wrong answers as waste. |
+| **Fewer costly mistakes** | DualSight checks every figure against your documents before answering, and it won't quote expired or superseded policies. |
+| **Pay for right answers** | Repeat questions are free, easy questions can go to a cheaper model, and the session total ranks the two by cost per *correct* answer. |
 | **Works on your documents as they are** | No model training. Update a policy and the next answer uses it. |
 
-The retrieval layer is called **DualSight** because it reads your documents two ways at once: an **exact lens** (keywords such as invoice numbers, form names and amounts) and a **meaning lens** (questions phrased in everyday words). Each passage it uses is labelled with the lens that found it.
-
-![DualSight Retrieval](docs/dualsight.png)
+The search layer is called **DualSight** because it reads your documents two ways at once: an **exact lens** (keywords such as invoice numbers, form names and amounts) and a **meaning lens** (questions phrased in everyday words).
 
 ## What I measured
 
 All numbers below can be reproduced with one command each (see [Evaluation](#evaluation)).
 
 - **Finding the right passage.** On 51 test questions, combining both lenses put the right passage first 73% of the time, against 67% for either lens alone. The gain is real but small on a set this size, and the details below say so.
-- **Correct answers with a real AI model.** On the invoice-audit trap, with the same AI model on both sides, the typical AI got the money right 3 times out of 10 and Nathan's Engineered AI 9 out of 10, at a 37% lower median cost per question. It was also right 15 out of 15 times on the other three knowledge bases. (Before a fix found by this test, the engineered side got the invoice right only 1 time in 4.)
+- **Correct answers with a real AI model.** On the invoice-audit trap, with the same AI model on both sides, the plain chatbot got the money right 3 times out of 10 and DualSight 9 out of 10, at a 37% lower median cost per question. It was also right 15 out of 15 times on the other three knowledge bases. (Before a fix found by this test, the engineered side got the invoice right only 1 time in 4.)
 - **Not reusing stale answers.** Changing a single number in a question (1 passenger → 3) barely changes how "similar" an AI model thinks two questions are. Without a safeguard, 68% of these edited questions would have been answered from memory with the old, wrong answer. A check that the numbers match cut that to 23%, without losing any genuine repeat-question savings.
-- **Honest costs.** On the hardest question the engineered side is slower and costs more, because it looks things up and re-checks itself. That is why the scoreboard ranks by cost per *correct* answer rather than raw cost.
+- **Honest costs.** On the hardest question DualSight can be slower and cost more, because it looks things up and re-checks itself. That is why the session total ranks by cost per *correct* answer rather than raw cost.
 
 ---
 
@@ -53,8 +73,8 @@ All numbers below can be reproduced with one command each (see [Evaluation](#eva
 
 ```mermaid
 flowchart LR
-  subgraph Browser["Next.js (App Router, Tailwind, Framer Motion)"]
-    UI[Split-screen race UI]
+  subgraph Browser["Next.js (App Router, Tailwind)"]
+    UI[Chat UI: two replies per question]
   end
   subgraph API["FastAPI"]
     N["POST /api/race/naive<br/>(SSE)"]
@@ -77,7 +97,7 @@ flowchart LR
   H --- KB[("Corpus: 4 domains,<br/>SLAs, policies, regulations")]
 ```
 
-Stack: FastAPI, LangGraph, Pydantic v2, `fastembed` (ONNX, CPU), `rank_bm25`, Groq (OpenAI-compatible streaming API) on the backend; Next.js 15, TypeScript, Tailwind and Framer Motion on the frontend. Deployed on Vercel (frontend) and Render (backend, Docker).
+Stack: FastAPI, LangGraph, Pydantic v2, `fastembed` (ONNX, CPU), `rank_bm25`, Groq (OpenAI-compatible streaming API) on the backend; Next.js 15, TypeScript and Tailwind on the frontend. Deployed on Vercel (frontend) and Render (backend, Docker).
 
 ### How each part works
 
@@ -88,7 +108,7 @@ Stack: FastAPI, LangGraph, Pydantic v2, `fastembed` (ONNX, CPU), `rank_bm25`, Gr
 - **Critic.** A deterministic, offline grounding check, with no extra LLM call. Every dollar amount must be derivable from the retrieved text or the question in at most two arithmetic steps, and every percentage must appear literally. Unsupported figures, uncited chunk ids or schema errors send the draft back to the generator once, with feedback.
 - **Validation.** Pydantic v2 cards with cross-field checks. For example, an invoice card's findings must each equal billed − expected, the total discrepancy must equal their sum, the approved payout must equal billed total − discrepancy, and the verdict must match the sign.
 - **Verdicts are rule-checked, not LLM-judged.** Per-domain calculators and answer keys (`backend/app/domains/`) score both sides against the correct figures and a list of forbidden ones (such as EU261's €600 or the superseded 10% credit tier).
-- **Resilience and parity.** Both sides of a race share one provider decision (`race_id`). Groq 429s and 5xx errors are retried with backoff that honours `retry-after`, budgeted per model from Groq's rate-limit headers. If Groq still fails, the *whole race* falls back to the deterministic simulator (a visible **DEMO** badge) and is excluded from the scoreboard, so a live-vs-demo split is never presented as a fair comparison.
+- **Resilience and parity.** Both sides of a question share one provider decision (`race_id`). The gateway models Groq's per-minute token bucket from its rate-limit headers, including the continuous refill, and reserves each call's expected prompt *and* completion tokens, so a call waits only for the tokens it is short of instead of hitting a 429. 429s and 5xx errors are retried with backoff that honours `retry-after`. A call may queue and retry for up to 45 s (`GROQ_RETRY_BUDGET_S`); the UI says "Waiting about N s for Groq's free tier", and that wait is excluded from the timings so it doesn't skew the comparison. If Groq still fails, *both* replies fall back to the deterministic simulator (marked **Simulated**) and the question is left out of the session totals, so a live-vs-simulated split is never presented as a fair comparison.
 
 ## Evaluation
 
@@ -173,7 +193,7 @@ uvicorn app.main:app --port 8000                          # first start download
 # Frontend (second terminal)
 cd frontend
 npm install
-npm run dev                                               # http://localhost:3000
+npm run build && npm start                                # http://localhost:3000 (see the note below about `npm run dev`)
 ```
 
 Or with Docker:
@@ -187,11 +207,13 @@ DATABASE_URL=postgresql://aegis:aegis@pgvector:5432/aegis \
 
 Copy `.env.example` to `backend/.env` and set `GROQ_API_KEY` for live answers.
 
+`npm run dev` serves the page, but it never becomes interactive: the strict Content-Security-Policy in `next.config.ts` blocks the `eval` that Next's dev-mode hot reload needs. Use a production build (`npm run build && npm start`) to try the app locally.
+
 **Checks** (all run in CI, along with `pip-audit`, `npm audit` and a Docker build with a container smoke test):
 
 ```bash
-cd backend  && ruff check . && pytest                # 298 tests; real-embedding tests skip if the model can't load
-cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build    # 52 tests
+cd backend  && ruff check . && pytest                # 300 tests; real-embedding tests skip if the model can't load
+cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build    # 61 tests
 ```
 
 **Evaluations** (from `backend/`):
@@ -211,12 +233,15 @@ python scripts/bench.py                              # latency and cost
 | `GROQ_HEAVY_MODEL` / `GROQ_FAST_MODEL` | backend | Groq model ids for the large and small tiers (default `openai/gpt-oss-120b` / `openai/gpt-oss-20b`; any Groq chat model your key can access) |
 | `CORS_ORIGINS` | backend | Comma-separated allowed browser origins |
 | `TRUST_PROXY` | backend | `1` to honour `X-Forwarded-For` behind a proxy you control (Render) |
-| `RATE_LIMIT_PER_MIN` / `RATE_LIMIT_LIVE_PER_MIN` | backend | Per-client limits on races (default 30) and on live Groq races (default 6; beyond it, races run in demo mode) |
+| `RATE_LIMIT_PER_MIN` / `RATE_LIMIT_LIVE_PER_MIN` | backend | Per-client limits on questions (default 30) and on live Groq questions (default 6; beyond it, replies are simulated) |
+| `GROQ_RETRY_BUDGET_S` | backend | How long one call may wait for Groq's token bucket or retry before the question falls back to the simulator (default 45) |
 | `REDIS_URL` | backend | Semantic cache in Redis; absent or unreachable = in-memory |
 | `DATABASE_URL` | backend | pgvector index; absent or unreachable = local NumPy index |
 | `NEXT_PUBLIC_API_URL` | frontend (build time) | Backend URL as seen by the visitor's browser |
 
-If races fall back with `upstream_error`, check which models your key can use at `https://api.groq.com/openai/v1/models`. The panel chip in the UI shows the exact model that ran.
+If replies are marked **Simulated** with `upstream_error`, check which models your key can use at `https://api.groq.com/openai/v1/models`. Hover the **Live** marker on a reply to see the exact model that ran.
+
+**Free-tier Groq keys** allow 8,000 tokens per minute per model, and one question costs about 4,500 across both assistants. Questions asked a few seconds apart stay live; asking many back to back makes later ones wait (up to the retry budget) and then fall back. A paid Groq tier removes the wait.
 
 ## Deploy: Vercel + Render
 
@@ -233,7 +258,7 @@ One instance keeps the semantic cache and rate limiter in memory. To run more th
 1. Import the repo with **Root Directory** `frontend`.
 2. Set `NEXT_PUBLIC_API_URL=https://aegis-ai-race-api.onrender.com`. It is inlined at build time, so redeploy after changing it.
 
-**Embedding on another site.** `?embed=true` hides the header and footer and posts the page height to the parent window:
+**Embedding on another site.** `?embed=true` hides the logo and header links, keeps the topic bar and message box, and posts the page height to the parent window:
 
 ```html
 <iframe src="https://aegis-ai-race.vercel.app/?embed=true" style="width:100%;border:0;height:900px" loading="lazy"></iframe>
@@ -273,7 +298,8 @@ backend/
   data/corpus/     the four knowledge bases;  data/eval/  labeled evaluation sets
   scripts/         bench.py, live_accuracy.py, profile_retrieval.py
   tests/
-frontend/src/      components/, lib/ (SSE parser, reducers, pitch copy in brand.ts), __tests__/
+frontend/src/      components/ (RaceArena chat page, ChatTurn, answer cards, BehindTheScenes), lib/ (SSE parser, reducers,
+                   steps.ts pipeline summary, markdown.ts reply formatting, tour copy in brand.ts), __tests__/
 docs/              evaluation reports, benchmarks, security notes, design contract, screenshots
 ```
 

@@ -23,11 +23,25 @@ class Emitter:
         self.side = side
         self.run_id = uuid.uuid4().hex[:12]
         self._t0 = time.perf_counter()
+        self._pauses: list[tuple[float, float]] = []  # (start, seconds) windows the race clock does not count
+
+    def pause(self, seconds: float) -> None:
+        """Freeze the race clock for `seconds` from now (time spent queueing for the provider's rate bucket is
+        not the pipeline's latency). The clock stays monotonic: it simply stands still during the window."""
+        if seconds > 0:
+            start = time.perf_counter()
+            if self._pauses:  # windows never overlap, so the clock can never run backwards
+                start = max(start, self._pauses[-1][0] + self._pauses[-1][1])
+            self._pauses.append((start, seconds))
 
     def ms(self) -> float:
-        return round((time.perf_counter() - self._t0) * 1000, 2)
+        now = time.perf_counter()
+        paused = sum(min(max(0.0, now - start), length) for start, length in self._pauses)
+        return round((now - self._t0 - paused) * 1000, 2)
 
     def event(self, type_: str, **payload: Any) -> dict[str, Any]:
+        if type_ == "status" and payload.get("phase") in ("queued", "retrying"):
+            self.pause((payload.get("wait_ms") or 0) / 1000)
         return {"event": type_, "data": {"run_id": self.run_id, "side": self.side, "t_ms": self.ms(), **payload}}
 
 
