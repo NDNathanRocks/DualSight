@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     race_ttl_s: float = 120.0
     race_registry_max: int = 512
 
+    # --- DualSight Agent (app/agent) ---
+    # Cross-encoder for clue coverage, e.g. "Xenova/ms-marco-MiniLM-L-6-v2" (~23M params, ONNX, CPU). Off by default:
+    # it adds ~175 MB of RAM, too much for a 512 MB host next to the embedding model. docs/agent-eval.md has the
+    # with/without numbers.
+    agent_reranker: str = ""
+    agent_max_rounds: int = 3
+    agent_max_tool_calls: int = 12
+    agent_evidence_cap: int = 6
+
     # --- Security ---
     trust_proxy: bool = False  # honour X-Forwarded-For only behind a proxy we control (TRUST_PROXY=1)
     trusted_proxy_hops: int = 1  # how many right-most XFF entries were appended by our own proxies

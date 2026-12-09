@@ -15,6 +15,7 @@ const config: Config = {
         mute: "rgb(var(--mute) / <alpha-value>)",
         naive: "rgb(var(--naive) / <alpha-value>)",
         eng: "rgb(var(--eng) / <alpha-value>)",
+        agent: "rgb(var(--agent) / <alpha-value>)",
         warn: "rgb(var(--warn) / <alpha-value>)",
         bad: "rgb(var(--bad) / <alpha-value>)",
         good: "rgb(var(--good) / <alpha-value>)",

@@ -1,6 +1,6 @@
 /** TypeScript mirror of the backend SSE contract (see plan.md section 4 / backend/app/schemas.py). */
 
-export type Side = "naive" | "engineered";
+export type Side = "naive" | "engineered" | "agent";
 export type Tier = "8b" | "70b";
 export type Mode = "live" | "demo";
 export type Domain = "travel_appr" | "bc_tenancy_cra" | "nutrition" | "b2b_sla";
@@ -283,6 +283,10 @@ export interface FallbackData extends Common {
 }
 export interface DoneData extends Common {
   degraded?: boolean;
+  /** Agent only: it found no evidence and declined to answer, without calling the model. */
+  refused?: boolean;
+  /** Agent only: the evidence check's final verdict. */
+  evidence_verdict?: SufficiencyVerdict | null;
   total_ms: number;
   usage: TokenUsage;
   cache_hit: boolean;
@@ -293,6 +297,79 @@ export interface ErrorData extends Common {
   code: string;
   message: string;
   recoverable: boolean;
+}
+
+// --- DualSight Agent (POST /api/race/agent) ---------------------------------------------------
+export type ClueStatus = "uncovered" | "partial" | "covered" | "dropped";
+export type SufficiencyVerdict = "searching" | "sufficient" | "partial" | "insufficient";
+export type AgentTool = "exact_search" | "meaning_search" | "hybrid_search" | "table_lookup";
+export interface AgentClue {
+  id: string;
+  text: string;
+  /** "low" = hedged ("I think…"): may be dropped if nothing matches. */
+  confidence: "high" | "low";
+  status: ClueStatus;
+  anchors: string[];
+  /** Years and codes a passage must contain verbatim. */
+  literals: string[];
+  /** Figures the user supplied: inputs to the answer, never searched. */
+  given: string[];
+}
+export interface CluesData extends Common {
+  clues: AgentClue[];
+  source: "rules" | "llm";
+}
+export interface ToolCallData extends Common {
+  round: number;
+  /** "all" = the pipeline's own search over the whole question. */
+  clue_id: string;
+  tool: AgentTool;
+  query: string;
+  hits: string[];
+  ms: number;
+}
+export interface ClueSupport {
+  score: number;
+  level: "covered" | "partial" | "none";
+}
+export interface AgentCandidate {
+  rank: number;
+  chunk_id: string;
+  doc_id: string;
+  doc_title: string;
+  section: string;
+  score: number;
+  support: Record<string, ClueSupport>;
+  tools: AgentTool[];
+}
+export interface CandidatesData extends Common {
+  round: number;
+  candidates: AgentCandidate[];
+}
+export interface SufficiencyData extends Common {
+  round: number;
+  verdict: SufficiencyVerdict;
+  covered: number;
+  partial: number;
+  total: number;
+  clues: AgentClue[];
+  missing: string[];
+  /** Share of (non-dropped) clues fully covered: the "how sure" meter. */
+  confidence: number;
+}
+export interface EvidenceData extends Common {
+  chunks: RetrievedChunk[];
+  /** chunk id -> ids of the clues that passage backs. */
+  backs: Record<string, string[]>;
+  verdict: SufficiencyVerdict;
+}
+export interface BudgetData extends Common {
+  rounds: number;
+  max_rounds: number;
+  tool_calls: number;
+  max_tool_calls: number;
+  search_ms: number;
+  tokens: number;
 }
 
 export type RaceEvent =
@@ -308,6 +385,12 @@ export type RaceEvent =
   | { event: "race_state"; data: RaceStateData }
   | { event: "payload"; data: PayloadData }
   | { event: "verdict"; data: VerdictData }
+  | { event: "clues"; data: CluesData }
+  | { event: "tool_call"; data: ToolCallData }
+  | { event: "candidates"; data: CandidatesData }
+  | { event: "sufficiency"; data: SufficiencyData }
+  | { event: "evidence"; data: EvidenceData }
+  | { event: "budget"; data: BudgetData }
   | { event: "done"; data: DoneData }
   | { event: "error"; data: ErrorData };
 
@@ -324,6 +407,12 @@ export const EVENT_NAMES: ReadonlySet<string> = new Set([
   "race_state",
   "payload",
   "verdict",
+  "clues",
+  "tool_call",
+  "candidates",
+  "sufficiency",
+  "evidence",
+  "budget",
   "done",
   "error",
 ]);

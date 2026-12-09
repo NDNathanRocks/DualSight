@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app import domains as dom
+from app.agent.graph import run_agent
 from app.pipeline.graph import run_engineered
 from app.pipeline.naive import run_naive
 from app.schemas import RaceRequest
@@ -25,7 +26,7 @@ def client_key(request: Request) -> str:
 
 
 @router.post("/race/{side}")
-async def race(side: Literal["naive", "engineered"], body: RaceRequest, request: Request) -> StreamingResponse:
+async def race(side: Literal["naive", "engineered", "agent"], body: RaceRequest, request: Request) -> StreamingResponse:
     state = request.app.state
     ctx = state.ctx
     # preset_id is validated against the requested domain's presets (legacy B2B ids and aliases included).
@@ -40,7 +41,7 @@ async def race(side: Literal["naive", "engineered"], body: RaceRequest, request:
     # The provider for the whole race is decided here, once, by whichever side arrives first.
     run = ctx.llm.run_for(body.race_id, key, body.force_demo, side)
     em = Emitter(side)
-    runner = run_naive if side == "naive" else run_engineered
+    runner = {"naive": run_naive, "engineered": run_engineered, "agent": run_agent}[side]
     return StreamingResponse(
         sse_stream(runner(ctx, body, em, run), em), media_type="text/event-stream", headers=SSE_HEADERS
     )

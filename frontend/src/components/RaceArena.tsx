@@ -6,7 +6,17 @@ import { fetchDomains, getSessionId } from "@/lib/api";
 import type { CitationFocus, CitationTarget } from "@/lib/citations";
 import { B2B_DOMAIN, DEFAULT_DOMAIN, STATIC_DOMAINS, cachePreset, findDomain, heroPreset } from "@/lib/domains";
 import { MOCK, MOCK_FLAVORS, getMockFlavor, setMockFlavor } from "@/lib/mock";
-import { engineeredReducer, initialEngineered, initialNaive, naiveReducer, type EngineeredRun, type NaiveRun } from "@/lib/reducer";
+import {
+  agentReducer,
+  engineeredReducer,
+  initialAgent,
+  initialEngineered,
+  initialNaive,
+  naiveReducer,
+  type AgentRun,
+  type EngineeredRun,
+  type NaiveRun,
+} from "@/lib/reducer";
 import { addRace, emptyScoreboard, parseScoreboard, type Scoreboard as Board } from "@/lib/scoreboard";
 import { markVisited, newRaceId, readVisited, shouldShowNudge } from "@/lib/session";
 import type { ContextMode, Domain, DomainInfo, DomainPreset, ModelMode, PresetId, RaceRequest } from "@/lib/types";
@@ -40,14 +50,21 @@ interface Turn {
   query: string;
   naive: NaiveRun;
   eng: EngineeredRun;
+  agent: AgentRun | null;
 }
 
 export function RaceArena() {
   const embed = useSearchParams().get("embed") === "true";
   const naive = useRace("naive", naiveReducer, initialNaive);
   const eng = useRace("engineered", engineeredReducer, initialEngineered);
+  const agent = useRace("agent", agentReducer, initialAgent);
   const naiveClock = useRunClock(naive.state.status, naive.state.totalMs);
   const engClock = useRunClock(eng.state.status, eng.state.totalMs);
+  const agentClock = useRunClock(agent.state.status, agent.state.totalMs);
+  /** The third contender is on by default; Options can switch it off (it adds a model call per question). */
+  const [agentOn, setAgentOn] = useState(true);
+  /** Whether the live turn included the agent (the toggle may change after it was asked). */
+  const [agentInTurn, setAgentInTurn] = useState(true);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLElement>(null);
@@ -77,8 +94,8 @@ export function RaceArena() {
   const domain = useMemo(() => findDomain(domains, domainId), [domains, domainId]);
 
   // Latest values for callbacks that run across awaits (the cache test and the tour start several races in a row).
-  const latest = useRef({ naive: naive.state, eng: eng.state, lastRun, showCurrent });
-  latest.current = { naive: naive.state, eng: eng.state, lastRun, showCurrent };
+  const latest = useRef({ naive: naive.state, eng: eng.state, agent: agent.state, agentInTurn, lastRun, showCurrent });
+  latest.current = { naive: naive.state, eng: eng.state, agent: agent.state, agentInTurn, lastRun, showCurrent };
 
   const openCitation = useCallback((c: CitationTarget) => {
     setKbFocus({ ...c, nonce: Date.now() });
@@ -144,7 +161,8 @@ export function RaceArena() {
   }, []);
 
   // --- asking -----------------------------------------------------------------------------------
-  const busy = naive.state.status === "running" || eng.state.status === "running";
+  const busy =
+    naive.state.status === "running" || eng.state.status === "running" || (agentInTurn && agent.state.status === "running");
   const finished = naive.state.status === "done" && eng.state.status === "done";
 
   const race = useCallback(
@@ -152,7 +170,13 @@ export function RaceArena() {
       // The exchange on screen moves up into the thread before the new one starts.
       const prev = latest.current;
       if (prev.showCurrent && prev.lastRun && prev.naive.status !== "idle") {
-        const turn: Turn = { id: runSeq.current, query: prev.lastRun.query, naive: prev.naive, eng: prev.eng };
+        const turn: Turn = {
+          id: runSeq.current,
+          query: prev.lastRun.query,
+          naive: prev.naive,
+          eng: prev.eng,
+          agent: prev.agentInTurn ? prev.agent : null,
+        };
         setHistory((h) => [...h, turn].slice(-MAX_HISTORY));
       }
       runSeq.current += 1;
@@ -171,9 +195,10 @@ export function RaceArena() {
         variant,
         session_id: sessionId.current,
       };
-      await Promise.allSettled([naive.start(req), eng.start(req)]);
+      setAgentInTurn(agentOn);
+      await Promise.allSettled([naive.start(req), eng.start(req), ...(agentOn ? [agent.start(req)] : [])]);
     },
-    [naive, eng, domainId, contextMode, modelMode],
+    [naive, eng, agent, agentOn, domainId, contextMode, modelMode],
   );
 
   /** Unedited preset text keeps its preset id (so the answer key applies); an edited prompt is a custom query. */
@@ -321,6 +346,7 @@ export function RaceArena() {
     finished,
     naive.state.statusHint,
     eng.state.statusHint,
+    agent.state.status,
     lastRun,
   ]);
 
@@ -330,7 +356,7 @@ export function RaceArena() {
   return (
     <div ref={rootRef} className={`flex flex-col ${embed ? "" : "min-h-screen"} ${tour.active ? "pb-48 sm:pb-36" : ""}`}>
       <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
           {!embed && <span className="font-serif text-[17px]">DualSight</span>}
           <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
             <DomainSwitcher domains={domains} active={domainId} disabled={busy} onSelect={(d) => switchDomain(d)} />
@@ -364,13 +390,14 @@ export function RaceArena() {
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-[1100px] flex-1 px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-[1280px] flex-1 px-4 sm:px-6">
         {empty ? (
           <section className="mx-auto flex max-w-3xl flex-col justify-center py-14 sm:py-20" aria-label="Start">
             <h1 className="font-serif text-3xl leading-tight sm:text-4xl">What would you like to ask?</h1>
             <p className="mt-3 text-[15px] text-mute">
-              Every question goes to two assistants at once: a plain chatbot, and DualSight, which looks things up and
-              checks itself before it answers. Same model, same documents. You compare the replies.
+              Every question goes to three assistants at once: a plain chatbot that reads everything, DualSight, which
+              looks things up and checks itself, and the DualSight Agent, which turns your question into clues and keeps
+              searching until each one is backed by a passage. Same model, same documents. You compare the replies.
             </p>
             <p className="mb-3 mt-8 text-[12px] text-faint">Try one of these about {domain.title}</p>
             <StarterCards domain={domain} busy={busy} onPick={pickPreset} />
@@ -383,8 +410,10 @@ export function RaceArena() {
                 query={t.query}
                 naive={t.naive}
                 eng={t.eng}
+                agent={t.agent}
                 naiveMs={t.naive.totalMs}
                 engMs={t.eng.totalMs}
+                agentMs={t.agent?.totalMs ?? null}
                 current={false}
                 busy={busy}
                 onCite={openCitation}
@@ -399,8 +428,10 @@ export function RaceArena() {
                   query={lastRun.query}
                   naive={naive.state}
                   eng={eng.state}
+                  agent={agentInTurn ? agent.state : null}
                   naiveMs={naiveClock}
                   engMs={engClock}
+                  agentMs={agentClock}
                   current
                   busy={busy}
                   onCite={openCitation}
@@ -434,6 +465,19 @@ export function RaceArena() {
                 onContext={setContextMode}
                 onModel={setModelMode}
               />
+              <label className="mt-4 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={agentOn}
+                  disabled={busy}
+                  onChange={(e) => setAgentOn(e.target.checked)}
+                  className="h-4 w-4 accent-[rgb(var(--agent))]"
+                />
+                <span>
+                  Third contender: <span className="text-agent">DualSight Agent</span>
+                  <span className="ml-2 text-[12px] text-faint">One more model call per question; switch off to save Groq capacity.</span>
+                </span>
+              </label>
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <button
                   type="button"

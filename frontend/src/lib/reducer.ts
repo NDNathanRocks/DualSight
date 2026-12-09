@@ -1,4 +1,10 @@
 import type {
+  AgentClue,
+  BudgetData,
+  CandidatesData,
+  EvidenceData,
+  SufficiencyData,
+  ToolCallData,
   CacheLookup,
   CriticVerdict,
   GeneratorInfo,
@@ -325,4 +331,64 @@ export function engineeredReducer(state: EngineeredRun, action: Action): Enginee
       }
     }
   }
+}
+
+// --- DualSight Agent -------------------------------------------------------------------------------------------
+/** The engineered run's fields (router, generator, critic, card, tokens) plus the agent's evidence search. */
+export interface AgentRun extends EngineeredRun {
+  clues: AgentClue[];
+  calls: ToolCallData[];
+  /** Ranked candidate passages after each search round (the list reshuffles between rounds). */
+  rounds: CandidatesData[];
+  sufficiency: SufficiencyData | null;
+  /** Every round's evidence check, in order. */
+  checks: SufficiencyData[];
+  evidence: EvidenceData | null;
+  budget: BudgetData | null;
+  refused: boolean;
+}
+
+export const initialAgent = (): AgentRun => ({
+  ...initialEngineered(),
+  clues: [],
+  calls: [],
+  rounds: [],
+  sufficiency: null,
+  checks: [],
+  evidence: null,
+  budget: null,
+  refused: false,
+});
+
+export function agentReducer(state: AgentRun, action: Action): AgentRun {
+  if (action.type === "start") return { ...initialAgent(), status: "running" };
+  if (action.type === "event") {
+    const e = action.event;
+    switch (e.event) {
+      case "clues":
+        return { ...state, statusHint: null, clues: e.data.clues };
+      case "tool_call":
+        return { ...state, statusHint: null, calls: [...state.calls, e.data] };
+      case "candidates":
+        return { ...state, rounds: [...state.rounds.filter((r) => r.round !== e.data.round), e.data] };
+      case "sufficiency":
+        return {
+          ...state,
+          sufficiency: e.data,
+          checks: [...state.checks.filter((c) => c.round !== e.data.round), e.data],
+          clues: e.data.clues,
+        };
+      case "evidence":
+        return { ...state, evidence: e.data, chunks: e.data.chunks };
+      case "budget":
+        return { ...state, budget: e.data };
+      case "done": {
+        const next = engineeredReducer(state, action) as AgentRun;
+        return { ...next, refused: e.data.refused === true };
+      }
+      default:
+        break;
+    }
+  }
+  return engineeredReducer(state, action) as AgentRun;
 }

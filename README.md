@@ -1,6 +1,12 @@
-# DualSight: a plain chatbot vs. Nathan's Engineered AI
+# DualSight: a plain chatbot vs. Nathan's Engineered AI vs. an evidence agent
 
-DualSight is a chat app with a twist: every question you ask is answered by two assistants at once. One is a plain chatbot that reads every document and replies. The other is **DualSight**, the same model inside a pipeline that looks up the right passages, checks its own figures and refuses to make up numbers. Both replies appear side by side, with a one-line verdict on which one is right, how long each took and what each cost.
+DualSight is a chat app with a twist: every question you ask is answered by three assistants at once, all using the same model and the same documents:
+
+- a **plain chatbot** that reads every document and replies;
+- **DualSight**, a pipeline that looks up the right passages, checks its own figures and refuses to make up numbers;
+- the **DualSight Agent**, which turns your question into a checklist of clues, searches until each clue is backed by a passage (or says honestly that it isn't), and only then answers.
+
+The replies appear side by side, with a verdict on which is right, how long each took and what each cost.
 
 **Try it: [aegis-ai-race.vercel.app](https://aegis-ai-race.vercel.app/)** · or start the [guided tour](https://aegis-ai-race.vercel.app/?tour=1)
 
@@ -15,6 +21,35 @@ DualSight is a chat app with a twist: every question you ask is answered by two 
 5. **Tap "How did DualSight get this answer?"** to see what happened behind the scenes (below).
 
 Keep asking and the conversation builds up like any chat. **New chat** clears it, and **Options** (under the message box) lets you change what the plain chatbot is given and which model both use, or run a memory test.
+
+## The third contender: DualSight Agent
+
+The agent shows its work as it goes, so you can watch:
+
+1. **Your question becomes clue chips** (C1, C2, …), one per part an answer must cover. Figures you typed are listed as inputs; years and codes become hard constraints; hedged details ("I think…") get a dashed chip and may be dropped.
+2. **Search rounds.** Each clue gets a tool: exact words, meaning, both, or table rows. After each round the chips turn green (backed), amber (partly) or stay grey, and the agent re-searches only what's missing, for up to 3 rounds.
+3. **A "how sure" meter** that fills only as clues are backed by passages, never from the model's opinion of itself.
+4. **An answer from the evidence only**, fact-checked by the same critic as DualSight. If part of the question isn't covered, the answer is labelled *best guess* and says which part. If nothing is covered, it replies **"Not enough evidence"** without calling the model, at $0.
+5. **The clue × evidence grid** ("Which passage backs which clue?"): clues across, passages down. Tap a ✓ row to read the passage, or a ? row to see why it was left out. ↑↓ show how passages moved between rounds.
+
+The agent is on by default; **Options** can switch it off to save Groq capacity. Plain-language walkthrough: [`docs/how-it-works.md`](docs/how-it-works.md).
+
+## Why not just a chatbot with a big context window?
+
+For one short document, mostly it works: the plain chatbot here reads all ~3,000 tokens of a knowledge base and is often right. The agent earns its place when the answer must be auditable, when it might not be in the documents at all, or when the library doesn't fit in a prompt. From our own evaluation ([`docs/agent-eval.md`](docs/agent-eval.md)):
+
+Live, with `openai/gpt-oss-120b` on every side, on the 30 multi-hop questions completed so far (the free tier's daily token cap stopped the rest; see the report):
+
+| | Plain chatbot | DualSight | DualSight Agent |
+|---|---:|---:|---:|
+| Correct | 26/30 | 26/30 | **27/30** |
+| Claims not backed by the documents | 13 | 0 | **0** |
+| Median tokens per question | 3,382 | 1,424 | 1,645 |
+| Cost per correct answer | $0.0581 | **$0.0266** | $0.0284 |
+
+Offline, on all 52 questions: the agent has every labelled fact in front of the model on 85% of multi-hop questions vs 75% for the pipeline, and flags 8 of 12 unanswerable questions (declining 4 of them outright, for $0). With knowledge bases this small, the chatbot is often right. Its problem is the 13 unsupported claims, and the agent's advantage would widen with a library that doesn't fit in a prompt.
+
+The same report lists the questions where the agent loses or isn't worth its cost.
 
 ## What happens behind the scenes
 
@@ -79,9 +114,11 @@ flowchart LR
   subgraph API["FastAPI"]
     N["POST /api/race/naive<br/>(SSE)"]
     E["POST /api/race/engineered<br/>(SSE)"]
+    A["POST /api/race/agent<br/>(SSE)"]
   end
   UI -- "fetch + ReadableStream" --> N
   UI -- "fetch + ReadableStream" --> E
+  UI -- "fetch + ReadableStream" --> A
   N --> LLM[("Groq LLM<br/>or simulator")]
   E --> G
   subgraph G["LangGraph state machine"]
@@ -95,6 +132,16 @@ flowchart LR
   C <--> RD[("Redis<br/>or in-memory NumPy")]
   H <--> VS[("pgvector<br/>or local NumPy index")]
   H --- KB[("Corpus: 4 domains,<br/>SLAs, policies, regulations")]
+  A --> AG
+  subgraph AG["DualSight Agent (LangGraph, reuses the router, generator, critic, validator)"]
+    direction LR
+    AR[Guardrail +<br/>Router] --> CL[Clue<br/>extraction] --> S["Search round<br/>exact · meaning · hybrid · table rows"]
+    S --> SC{Evidence<br/>check}
+    SC -- "clues uncovered,<br/>round < 3" --> S
+    SC -- "backed / best guess" --> EV[Evidence<br/>set cover] --> AGEN[Generator] --> AK[Critic] --> AV[Validator]
+    SC -- "nothing backed" --> RF["Not enough evidence<br/>(no LLM call)"]
+  end
+  S --- KB
 ```
 
 Stack: FastAPI, LangGraph, Pydantic v2, `fastembed` (ONNX, CPU), `rank_bm25`, Groq (OpenAI-compatible streaming API) on the backend; Next.js 15, TypeScript and Tailwind on the frontend. Deployed on Vercel (frontend) and Render (backend, Docker).
@@ -166,6 +213,25 @@ Model `openai/gpt-oss-120b` on a free-tier Groq key, 2026-10-26; no run fell bac
 - **It also found the live site wasn't live.** The deployed backend asked Groq for Llama 3.x models that current keys can't access, so every visitor got the demo simulator. The defaults are now the gpt-oss models measured here.
 - **Caveats.** The samples are small and the intervals wide. With a strong model and the whole knowledge base in its prompt, the naive side sometimes gets it right.
 
+### Agent: multi-hop and unanswerable questions
+
+`python -m app.eval.agent` runs **52 questions** ([`backend/data/eval/agent_qa.json`](backend/data/eval/agent_qa.json)), written before the agent was built: 40 that need facts from two or more passages, and 12 the documents can't answer (6 about absent topics, 6 near misses such as another year or another vendor). Travel and tenancy were used while developing the agent; nutrition and B2B are **held out** and reported separately. Offline, with no LLM, it measures whether each contender's context contains the evidence:
+
+| | Pipeline | Agent |
+|---|---:|---:|
+| All labelled evidence in context, dev (n = 20) | 0.70 | **0.75** |
+| All labelled evidence in context, held out (n = 20) | 0.80 | **0.95** |
+| Difference, all 40 (paired bootstrap 95% CI) | | **+0.10 [+0.03, +0.20]** |
+| Unanswerable flagged / refused for $0 (n = 12) | n/a | 0.67 / 0.33 |
+| Answerable questions wrongly refused | n/a | 0.03 |
+| Median context tokens | 1,011 | 1,134 |
+
+- **The gain comes from multi-part questions** whose second fact the single search misses (a nutrition order spanning the bread, protein and cap rules; a tenancy question about both who counts as close family and what happens if you don't dispute the notice).
+- **Near misses are the weak spot.** On held-out domains the agent flagged only 1 of 4 near-miss questions (e.g. "Helix late fees", where the late-fee rule exists but for another vendor), because every clue word matches somewhere. The fix is listed in [`docs/agent-roadmap.md`](docs/agent-roadmap.md).
+- **It over-flags.** 62% of answerable questions get a *best guess* label they didn't need. That's cheap (the answer is still given) but noisy. A cross-encoder cuts it to 45%, at ~175 MB of RAM, so it is off by default.
+
+`tests/test_agent.py` fails CI if the agent's full-evidence rate drops below the pipeline's + 0.05, the CI lower bound goes negative, or it wrongly refuses more than 5% of answerable questions. The same script with `--live` races all three contenders through Groq; results are in the table above and in [`docs/agent-eval.md`](docs/agent-eval.md).
+
 ### Latency and cost (demo mode)
 
 `python backend/scripts/bench.py` against a local backend in demo mode (simulated LLM pacing; real retrieval, caching and validation). Costs assume a flat $15 per million tokens, with the 8B tier at 1/15 of that.
@@ -212,8 +278,8 @@ Copy `.env.example` to `backend/.env` and set `GROQ_API_KEY` for live answers.
 **Checks** (all run in CI, along with `pip-audit`, `npm audit` and a Docker build with a container smoke test):
 
 ```bash
-cd backend  && ruff check . && pytest                # 300 tests; real-embedding tests skip if the model can't load
-cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build    # 61 tests
+cd backend  && ruff check . && pytest                # 318 tests; real-embedding tests skip if the model can't load
+cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build    # 67 tests
 ```
 
 **Evaluations** (from `backend/`):
@@ -221,6 +287,7 @@ cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build    
 ```bash
 python -m app.eval.retrieval                         # retrieval ablation
 python -m app.eval.cache_threshold                   # cache threshold sweep
+python -m app.eval.agent                             # agent vs pipeline vs chatbot (add --live for real answers)
 python scripts/live_accuracy.py --help               # live accuracy (needs a running backend with GROQ_API_KEY)
 python scripts/bench.py                              # latency and cost
 ```
@@ -237,6 +304,8 @@ python scripts/bench.py                              # latency and cost
 | `GROQ_RETRY_BUDGET_S` | backend | How long one call may wait for Groq's token bucket or retry before the question falls back to the simulator (default 45) |
 | `REDIS_URL` | backend | Semantic cache in Redis; absent or unreachable = in-memory |
 | `DATABASE_URL` | backend | pgvector index; absent or unreachable = local NumPy index |
+| `AGENT_RERANKER` | backend | Optional cross-encoder for the agent's evidence check, e.g. `Xenova/ms-marco-MiniLM-L-6-v2` (~175 MB more RAM; off by default) |
+| `AGENT_MAX_ROUNDS` / `AGENT_MAX_TOOL_CALLS` / `AGENT_EVIDENCE_CAP` | backend | Agent search caps (default 3 / 12 / 6) |
 | `NEXT_PUBLIC_API_URL` | frontend (build time) | Backend URL as seen by the visitor's browser |
 
 If replies are marked **Simulated** with `upstream_error`, check which models your key can use at `https://api.groq.com/openai/v1/models`. Hover the **Live** marker on a reply to see the exact model that ran.
@@ -271,7 +340,7 @@ One instance keeps the semantic cache and rate limiter in memory. To run more th
 
 ## Streaming API
 
-`POST /api/race/{naive|engineered}` returns `text/event-stream`. Every payload carries `run_id`, `side` and `t_ms`. A stream always ends with `done` or `error`, and a `: ping` heartbeat is sent every 15 s.
+`POST /api/race/{naive|engineered|agent}` returns `text/event-stream`. Every payload carries `run_id`, `side` and `t_ms`. A stream always ends with `done` or `error`, and a `: ping` heartbeat is sent every 15 s.
 
 | Event | Side | Meaning |
 |---|---|---|
@@ -282,7 +351,13 @@ One instance keeps the semantic cache and rate limiter in memory. To run more th
 | `naive_analysis` | naive | Character spans of ungrounded claims |
 | `verdict` | both | Answer-key result: required figures found, forbidden figures quoted |
 | `fallback` | both | Live → demo switch |
-| `done` / `error` | both | Totals, usage, `cache_hit`, `hallucination_prevented` |
+| `done` / `error` | all | Totals, usage, `cache_hit`, `hallucination_prevented`; agent adds `refused`, `evidence_verdict` |
+| `clues` | agent | The question as clues: text, confidence, status, anchors, literal constraints, given figures |
+| `tool_call` | agent | One search: round, clue, tool, query, passages found |
+| `candidates` | agent | Ranked passages after a round, with per-clue coverage (`covered` / `partial` / `none`) |
+| `sufficiency` | agent | Evidence-check verdict (`searching` / `sufficient` / `partial` / `insufficient`) and what's missing |
+| `evidence` | agent | The passages handed to the model and which clues each backs |
+| `budget` | agent | Rounds, tool calls, search time and tokens against their caps |
 
 Other endpoints: `GET /api/health`, `/api/config`, `/api/presets`, `/api/kb/documents[/{id}]`, `POST /api/cache/reset`.
 
@@ -290,6 +365,7 @@ Other endpoints: `GET /api/health`, `/api/config`, `/api/presets`, `/api/kb/docu
 
 ```
 backend/
+  app/agent/       DualSight Agent: clue extraction, multi-round evidence search, LangGraph runner, optional reranker
   app/rag/         embeddings, BM25, hybrid retriever, semantic cache, vector index
   app/pipeline/    LangGraph nodes, guardrails, naive baseline, SSE streaming
   app/llm/         Groq client, rate-limit-aware gateway, simulator
@@ -303,7 +379,7 @@ frontend/src/      components/ (RaceArena chat page, ChatTurn, answer cards, Beh
 docs/              evaluation reports, benchmarks, security notes, design contract, screenshots
 ```
 
-Security notes: [`docs/security.md`](docs/security.md). Design contract: [`docs/contract-v2.md`](docs/contract-v2.md).
+Security notes: [`docs/security.md`](docs/security.md). Agent roadmap (movie playground, uploads, trained reranker, private local mode): [`docs/agent-roadmap.md`](docs/agent-roadmap.md). What went wrong and what I'd change: [`LESSONS.md`](LESSONS.md). Design contract: [`docs/contract-v2.md`](docs/contract-v2.md).
 
 ## Known limitations
 

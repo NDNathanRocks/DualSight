@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, PlainSerializer, model_validator
 
-Side = Literal["naive", "engineered"]
+Side = Literal["naive", "engineered", "agent"]
 Tier = Literal["8b", "70b"]
 Mode = Literal["live", "demo"]
 Domain = Literal["travel_appr", "bc_tenancy_cra", "nutrition", "b2b_sla"]

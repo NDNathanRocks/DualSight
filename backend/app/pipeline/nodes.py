@@ -88,8 +88,10 @@ def _validation_messages(e: ValidationError) -> list[str]:
 
 
 class Nodes:
-    def __init__(self, setup: RaceSetup, emit: Emit):
+    def __init__(self, setup: RaceSetup, emit: Emit, *, store_cache: bool = True, side: str = "engineered"):
         self.setup, self.ctx, self.req, self.emit = setup, setup.ctx, setup.req, emit
+        self.store_cache = store_cache  # the agent never writes the pipeline's semantic cache
+        self.side = side
         self.preset = setup.preset
         self.run = setup.run
 
@@ -224,7 +226,8 @@ class Nodes:
                 role="generator", tier=router.tier, query=state["sanitized"], preset_id=self.req.preset_id,
                 card_kind=router.card_kind, chunks=state["chunks"], attempt=attempt,
                 feedback=state.get("feedback", []), injection_patterns=router.injection_patterns,
-                domain=self.req.domain, preset_kind=self.setup.preset_kind,
+                domain=self.req.domain, preset_kind=self.setup.preset_kind, notes=state.get("notes", []),
+                agent=self.side == "agent",
             )
             text, usage, fb = await stream_tokens(
                 self.ctx, self.run, llm_req, self.emit, reset_first=attempt > 0, chunks=state["chunks"]
@@ -320,7 +323,7 @@ class Nodes:
                     sources = [c.model_dump() for c in chunks if c.chunk_id in cited]
                 await self.emit("card", card=card, raw_json=raw_json, sources=sources)
                 critic_ok = state["critic"].passed
-                if not cache_hit and critic_ok:
+                if not cache_hit and critic_ok and self.store_cache:
                     cache = self.ctx.cache_for(self.req.session_id, self.req.domain)
                     value = {"card": card, "eval": triad.model_dump(), "sources": sources}
                     await asyncio.to_thread(cache.store, state["sanitized"], state["query_vec"], value)

@@ -5,6 +5,9 @@ import { ModeBadge } from "./ModeBadge";
 import { StatusHint } from "./ui";
 
 type AnyRun = NaiveRun | EngineeredRun;
+type Tone = "naive" | "eng" | "agent";
+const AVATAR: Record<Tone, string> = { naive: "bg-naive/15 text-naive", eng: "bg-eng text-bg", agent: "bg-agent text-bg" };
+const BORDER: Record<Tone, string> = { naive: "border-line", eng: "border-eng/30", agent: "border-agent/30" };
 
 /** An assistant reply: avatar and name, the message itself, and one quiet line of numbers once it starts. */
 export function AnswerShell({
@@ -17,7 +20,7 @@ export function AnswerShell({
   children,
 }: {
   label: string;
-  tone: "naive" | "eng";
+  tone: Tone;
   title: string;
   subtitle: string;
   run: AnyRun;
@@ -29,9 +32,7 @@ export function AnswerShell({
       <header className="mb-2 flex items-center gap-2.5 px-1">
         <span
           aria-hidden
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full font-serif text-[14px] ${
-            tone === "eng" ? "bg-eng text-bg" : "bg-naive/15 text-naive"
-          }`}
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full font-serif text-[14px] ${AVATAR[tone]}`}
         >
           {title.charAt(0)}
         </span>
@@ -42,9 +43,7 @@ export function AnswerShell({
         <ModeBadge mode={run.mode} reason={run.fallbackReason} provider={run.provider} model={run.model} />
       </header>
       <div
-        className={`flex min-h-[8rem] flex-1 flex-col rounded-3xl rounded-tl-lg border bg-panel ${
-          tone === "eng" ? "border-eng/30" : "border-line"
-        }`}
+        className={`flex min-h-[8rem] flex-1 flex-col rounded-3xl rounded-tl-lg border bg-panel ${BORDER[tone]}`}
       >
         <StatusHint hint={run.statusHint} />
         <div className="flex-1 px-5 py-4">{children}</div>

@@ -79,10 +79,14 @@ class LLMRequest:
     preset_kind: str | None = None  # hallucination_trap | tier1_router | prompt_injection
     context_mode: ContextMode = "full_kb"  # naive side only
     kb_text: str = ""
+    notes: list[str] = field(default_factory=list)  # agent: what the evidence check found missing
+    agent: bool = False  # the generator call belongs to the agent side (race notifications are per side)
 
     @property
-    def side(self) -> Literal["naive", "engineered"]:
-        return "naive" if self.role == "naive" else "engineered"
+    def side(self) -> Literal["naive", "engineered", "agent"]:
+        if self.role == "naive":
+            return "naive"
+        return "agent" if self.agent else "engineered"
 
 
 NAIVE_SYSTEM = "You are a helpful assistant."
@@ -164,6 +168,8 @@ def build_payload(req: LLMRequest) -> tuple[list[dict[str, str]], list[dict[str,
         question += "\n\nYour previous answer was rejected by a verifier. Fix these problems:\n- " + "\n- ".join(
             req.feedback
         )
+    if req.notes:
+        question += "\n\nEvidence check:\n- " + "\n- ".join(req.notes)
     if req.injection_patterns:
         question += f"\n\nNote: the guardrail removed injected instructions ({', '.join(req.injection_patterns)})."
     user = f"CONTEXT:\n{context}\n\n{question}"

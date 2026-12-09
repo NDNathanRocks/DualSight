@@ -2,13 +2,15 @@
 
 import { forwardRef, useState } from "react";
 import type { CitationTarget } from "@/lib/citations";
-import type { EngineeredRun, NaiveRun } from "@/lib/reducer";
+import type { AgentRun, EngineeredRun, NaiveRun } from "@/lib/reducer";
+import { AgentPanel } from "./AgentPanel";
 import { DegradedBanner } from "./Banners";
 import { BehindTheScenes } from "./BehindTheScenes";
 import { EngineeredPanel } from "./EngineeredPanel";
 import { NaivePanel } from "./NaivePanel";
 import { PayloadDrawer } from "./PayloadDrawer";
 import { VerdictBar } from "./VerdictBar";
+import { WhyNotChatbot } from "./WhyNotChatbot";
 
 /** The user's question, right-aligned like any chat app. */
 export function UserBubble({ text }: { text: string }) {
@@ -31,8 +33,11 @@ export const ChatTurn = forwardRef<
     query: string;
     naive: NaiveRun;
     eng: EngineeredRun;
+    /** The third contender; absent when it was switched off for this question. */
+    agent?: AgentRun | null;
     naiveMs: number | null;
     engMs: number | null;
+    agentMs?: number | null;
     /** The live (most recent) turn. */
     current: boolean;
     busy: boolean;
@@ -40,25 +45,35 @@ export const ChatTurn = forwardRef<
     onShowDocs: () => void;
     onRerun?: () => void;
   }
->(function ChatTurn({ query, naive, eng, naiveMs, engMs, current, busy, onCite, onShowDocs, onRerun }, ref) {
+>(function ChatTurn({ query, naive, eng, agent, naiveMs, engMs, agentMs, current, busy, onCite, onShowDocs, onRerun }, ref) {
   const [behind, setBehind] = useState(false);
+  const [why, setWhy] = useState(false);
   const [prompts, setPrompts] = useState(false);
   const ended = (s: string) => s === "done" || s === "error";
-  const finished = ended(naive.status) && ended(eng.status);
-  const degraded = naive.degraded || eng.degraded;
+  const finished = ended(naive.status) && ended(eng.status) && (!agent || ended(agent.status));
+  const degraded = naive.degraded || eng.degraded || !!agent?.degraded;
   return (
     <article ref={ref} aria-label="Exchange" className="scroll-mt-20 space-y-4">
       <UserBubble text={query} />
       {degraded && current && onRerun && (
-        <DegradedBanner reason={naive.degradedReason ?? eng.degradedReason} busy={busy} onRerun={onRerun} />
+        <DegradedBanner reason={naive.degradedReason ?? eng.degradedReason ?? agent?.degradedReason ?? null} busy={busy} onRerun={onRerun} />
       )}
-      <div className="grid gap-x-4 gap-y-6 lg:grid-cols-2">
+      <div className={`grid gap-x-4 gap-y-6 ${agent ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
         <NaivePanel run={naive} elapsedMs={naiveMs} />
         <EngineeredPanel run={eng} elapsedMs={engMs} onCite={onCite} />
+        {agent && <AgentPanel run={agent} elapsedMs={agentMs ?? null} onCite={onCite} />}
       </div>
       <VerdictBar naive={naive} eng={eng} />
       {finished && (
-        <div className="text-center">
+        <div className="flex flex-wrap justify-center gap-1">
+          <button
+            type="button"
+            onClick={() => setWhy((o) => !o)}
+            aria-expanded={why}
+            className="rounded-full px-4 py-2 text-[13px] text-mute transition-colors hover:bg-raised hover:text-ink"
+          >
+            Why not just a chatbot?
+          </button>
           <button
             type="button"
             onClick={() => setBehind((o) => !o)}
@@ -72,6 +87,7 @@ export const ChatTurn = forwardRef<
           </button>
         </div>
       )}
+      {finished && why && <WhyNotChatbot />}
       {finished && behind && (
         <BehindTheScenes naive={naive} eng={eng} onShowPrompts={() => setPrompts((o) => !o)} onShowDocs={onShowDocs} />
       )}
