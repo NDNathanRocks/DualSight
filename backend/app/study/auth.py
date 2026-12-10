@@ -64,14 +64,18 @@ def throttle_key(client: str) -> str:
 class LoginThrottle:
     """Per-client and app-wide failure budgets over a sliding window. Entries expire; they are never reset in bulk,
     so flooding the table with fake clients can't wipe a real attacker's count. The app-wide budget can lock out new
-    sign-ins for a while during an attack, but devices already signed in keep working (tokens last 30 days)."""
+    sign-ins from unknown networks for a while during an attack; networks you have signed in from in the last 30 days are
+    exempt from it (they keep their own per-client limit), so an attacker can't lock you out of your own library."""
 
     MAX_KEYS = 5000
+    MAX_TRUSTED = 200
+    TRUST_S = 30 * 86_400
 
     def __init__(self, per_client: int = MAX_FAILURES, global_budget: int = GLOBAL_FAILURES):
         self.per_client, self.global_budget = per_client, global_budget
         self._fails: dict[str, deque[float]] = {}
         self._all: deque[float] = deque()
+        self._trusted: dict[str, float] = {}  # client key -> last successful sign-in
 
     def _prune(self, now: float) -> None:
         while self._all and now - self._all[0] > FAILURE_WINDOW_S:
@@ -86,7 +90,9 @@ class LoginThrottle:
 
     def check(self, key: str) -> None:
         now = time.time()
-        wait = max(self._locked(self._fails.get(key), self.per_client, now), self._locked(self._all, self.global_budget, now))
+        wait = self._locked(self._fails.get(key), self.per_client, now)
+        if now - self._trusted.get(key, 0.0) > self.TRUST_S:
+            wait = max(wait, self._locked(self._all, self.global_budget, now))
         if wait > 0:
             raise HTTPException(429, "Too many failed attempts. Try again in a few minutes.",
                                 headers={"Retry-After": str(int(wait) + 1)})
@@ -104,6 +110,9 @@ class LoginThrottle:
 
     def ok(self, key: str) -> None:
         self._fails.pop(key, None)
+        self._trusted[key] = time.time()
+        if len(self._trusted) > self.MAX_TRUSTED:
+            del self._trusted[min(self._trusted, key=self._trusted.__getitem__)]
 
 
 def check_password(s: Settings, given: str) -> bool:

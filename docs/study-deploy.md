@@ -104,7 +104,8 @@ and redeploy (the value is baked in at build time, and also added to the page's 
 
 - **Password and tokens:** signing in returns a token that lasts 30 days on that device, signed with a key derived
   from your password with scrypt. Changing `STUDY_PASSWORD` signs out every device. Wrong passwords are throttled
-  (8 tries per 15 minutes per address).
+  (8 tries per 15 minutes per network, and at most 60 across all unknown networks; networks you've signed in from
+  in the last 30 days are never locked out by other people's failures).
 - **Storage:** SQLite on the Space's disk, copied to your private dataset repo within about 20 seconds of any change
   and on shutdown, then restored on startup. The dataset's commit history lets you roll back a mistake. Download
   everything at any time from the dataset page.

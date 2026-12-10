@@ -369,3 +369,17 @@ def test_pdf_render_is_bounded_for_huge_pages():
     huge = make_pdf("x").replace(b"/MediaBox [0 0 612 792]", b"/MediaBox [0 0 14400 14400]")
     out = parse_bytes(huge, "pdf")  # ~2400 px render, not 28800x28800 (3.3 GB)
     assert out["pages"] == 1
+
+
+def test_global_lockout_does_not_lock_out_known_networks():
+    t = auth.LoginThrottle(per_client=3, global_budget=5)
+    t.ok("home")  # signed in from here before
+    for i in range(50):
+        t.fail(f"bot-{i}")
+    with pytest.raises(Exception, match="Too many"):
+        t.check("unknown-network")
+    t.check("home")  # still allowed past the app-wide budget...
+    for _ in range(3):
+        t.fail("home")
+    with pytest.raises(Exception, match="Too many"):
+        t.check("home")  # ...but never past its own limit
