@@ -280,7 +280,7 @@ def parse_image(data: bytes, max_pages: int) -> dict[str, Any]:
         if text.strip():
             sections.append({"page": i, "heading": "Image text (OCR)" if i == 1 else f"Page {i} (OCR)", "text": text})
     if not sections:
-        raise ValueError("No readable text found in the image.")
+        raise ValueError("No readable text found in the image. Try a sharper photo taken straight on, in good light.")
     pages = min(i, cap)
     return {"pages": pages, "sections": sections, "ocr_pages": pages}
 

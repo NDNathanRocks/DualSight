@@ -118,9 +118,10 @@ export function LibraryView({
       const bad = out.filter((r) => r.error);
       const dup = out.filter((r) => r.duplicate).length;
       const ok = out.length - bad.length - dup;
+      const rejected = bad.map((b) => `${b.filename}: ${b.error}`).join(" · ");
       setMsg(
         bad.length
-          ? { tone: "bad", text: bad.map((b) => `${b.filename}: ${b.error}`).join(" · ") }
+          ? { tone: "bad", text: ok ? `${plural(ok, "file")} added and being read. Not added: ${rejected}` : rejected }
           : ok
             ? { tone: "ok", text: `${ok} added${dup ? `, ${dup} already in this collection` : ""}. Reading them now…`, progress: true }
             : { tone: "ok", text: dup === 1 ? "That file is already in this collection." : "Those files are already in this collection." },
