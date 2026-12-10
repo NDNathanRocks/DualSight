@@ -7,6 +7,28 @@ notes it says so instead of guessing. It also writes flashcards from your docume
 
 This guide puts it online for **$0**, reachable from your phone and laptop, with your library surviving restarts.
 
+## What happens to your files (nothing is trained)
+
+No model is trained or fine-tuned on your documents, and there are no weights of yours to upload. When you add a file:
+
+1. The file itself is saved (on the Space, copied to your private Hugging Face dataset repo).
+2. Its text is read out (OCR for photos and scans) and split into short passages.
+3. Each passage gets a search vector from a small, fixed embedding model (`bge-small-en-v1.5`, built into the image).
+
+When you ask a question, the app searches those passages and sends only the few best ones to the answer model
+(Groq's `gpt-oss-120b`) to write a cited answer. So a new upload is searchable as soon as it shows **ready**,
+usually within seconds, and deleting a file removes it from every future answer. Getting a better answer model
+later is a one-line setting (`GROQ_HEAVY_MODEL`), with no retraining.
+
+| You upload | How it's read |
+|---|---|
+| PDF | Its text layer; pages without one (scans) are read with OCR, up to 80 pages |
+| Word (.docx), PowerPoint (.pptx, including speaker notes), Excel (.xlsx) | Text, headings, tables, slides and sheets |
+| Photos and scans: JPG, PNG, HEIC (iPhone), WEBP, TIFF (every page), GIF, BMP | OCR |
+| Text, Markdown, CSV, web pages (.html or a link) | As text |
+
+Old Office formats (.doc, .ppt, .xls) and RTF are refused with a message to save as DOCX or PDF first.
+
 | Piece | Free service | What it does |
 |---|---|---|
 | Backend (API, parsing, OCR, search) | **Hugging Face Space** (Docker, CPU basic) | 2 vCPU and 16 GB RAM, enough for OCR and embeddings |

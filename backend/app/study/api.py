@@ -23,7 +23,9 @@ from app.study.store import Store
 log = logging.getLogger("dualsight.study")
 router = APIRouter(prefix="/study")
 MAX_FILES_PER_UPLOAD = 20
-_IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"))
+_IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"),
+                (b"GIF89a", "image/gif"))
+# HEIC, TIFF and BMP are served as downloads: most browsers can't display them inline.
 
 
 def safe_type(kind: str, data: bytes) -> str:

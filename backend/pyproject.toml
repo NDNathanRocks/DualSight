@@ -24,6 +24,7 @@ dependencies = [
   "python-pptx>=1.0.2",
   "openpyxl>=3.1.5",
   "rapidocr>=3.10",
+  "pillow-heif>=1.9.0",  # iPhone HEIC photos (BSD-3-Clause)
   "huggingface_hub>=2.6",
 ]
 

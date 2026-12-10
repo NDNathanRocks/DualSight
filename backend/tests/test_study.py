@@ -40,6 +40,52 @@ def test_scanned_pdf_goes_through_ocr():
     assert "insulin" in out["sections"][0]["text"].lower()
 
 
+def _photo(text: str, fmt: str, **kw) -> bytes:
+    import io
+
+    from PIL import Image
+
+    from .study_fixtures import make_png
+
+    b = io.BytesIO()
+    Image.open(io.BytesIO(make_png(text))).convert("RGB").save(b, fmt, **kw)
+    return b.getvalue()
+
+
+@pytest.mark.parametrize("fmt", ["TIFF", "GIF", "BMP", "HEIF"])
+def test_phone_and_scanner_image_formats_are_read(fmt):
+    if fmt == "HEIF":
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()  # only to *write* the fixture; the parser registers its own
+    data = _photo("Ribosomes build proteins", fmt)
+    assert detect_kind(data) == "image"
+    text = parse_bytes(data, "image")["sections"][0]["text"].lower()
+    assert "ribosomes" in text
+
+
+def test_multi_page_tiff_scan_reads_every_page():
+    import io
+
+    from PIL import Image
+
+    from .study_fixtures import make_png
+
+    texts = ("Mitosis has four phases", "Meiosis halves chromosomes")
+    pages = [Image.open(io.BytesIO(make_png(t))).convert("RGB") for t in texts]
+    b = io.BytesIO()
+    pages[0].save(b, "TIFF", save_all=True, append_images=pages[1:])
+    out = parse_bytes(b.getvalue(), "image")
+    assert out["pages"] == 2 and out["ocr_pages"] == 2
+    joined = " ".join(s["text"].lower() for s in out["sections"])
+    assert "mitosis" in joined and "meiosis" in joined
+
+
+def test_rtf_is_rejected_with_a_helpful_message():
+    with pytest.raises(IngestError, match="RTF"):
+        check_upload(b"{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Times;}} Hello}", 25)
+
+
 @pytest.mark.parametrize("data", [b"MZ\x90\x00binary", b"PK\x03\x04notreallyazip", b"\xd0\xcf\x11\xe0legacy-doc", b""])
 def test_unsupported_or_empty_files_are_rejected(data):
     with pytest.raises(IngestError):

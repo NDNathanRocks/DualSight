@@ -49,7 +49,9 @@ def check_upload(data: bytes, max_mb: int) -> str:
         raise IngestError("This is an old Office format (.doc, .ppt or .xls). Save it as .docx, .pptx or .xlsx and upload that.")
     kind = detect_kind(data)
     if kind is None:
-        raise IngestError("Unsupported file type. Use PDF, DOCX, PPTX, XLSX, PNG, JPG, WEBP, TXT, MD or HTML.")
+        if data.lstrip()[:5] == b"{\\rtf":
+            raise IngestError("RTF files aren't supported. Save it as DOCX or PDF and upload that.")
+        raise IngestError("Unsupported file type. Use PDF, DOCX, PPTX, XLSX, TXT, MD, HTML or a photo (JPG, PNG, HEIC, WEBP, TIFF).")
     return kind
 
 

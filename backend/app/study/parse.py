@@ -4,7 +4,8 @@
     DOCX  python-docx (headings become sections, tables become rows)
     PPTX  python-pptx (one section per slide, speaker notes included)
     XLSX  openpyxl (one section per sheet, rows as "a | b | c")
-    PNG / JPEG / WEBP   RapidOCR (screenshots, photos of notes or whiteboards)
+    PNG / JPEG / WEBP / HEIC / GIF / BMP   RapidOCR (screenshots, phone photos of notes or whiteboards)
+    TIFF                RapidOCR on every page (multi-page scanner output)
     TXT / MD / HTML     decoded as UTF-8; Markdown headings and HTML text kept
 
 The parent process detects the type from the file's bytes (never the extension) and runs this module in a
@@ -25,6 +26,29 @@ MAX_OCR_PAGES = 80
 MAX_SHEET_ROWS = 2000
 
 
+# HEIC/HEIF: an ISO-BMFF "ftyp" box with an image brand. iPhones save photos as HEIC by default.
+_HEIF_BRANDS = (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1")
+
+
+def _image_format(data: bytes) -> str | None:
+    """Raster image format from magic bytes: png, jpeg, webp, heif, tiff, gif or bmp. None if not an image we read."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS:
+        return "heif"
+    if data[:4] in (b"II*\x00", b"MM\x00*"):
+        return "tiff"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:2] == b"BM" and len(data) > 26:
+        return "bmp"
+    return None
+
+
 def detect_kind(data: bytes) -> str | None:
     """File type from magic bytes. None means unsupported (legacy .doc/.ppt, archives, executables, ...)."""
     if data.startswith(b"%PDF-"):
@@ -41,8 +65,10 @@ def detect_kind(data: bytes) -> str | None:
         if "xl/workbook.xml" in names:
             return "xlsx"
         return None
-    if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff") or (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+    if _image_format(data):
         return "image"
+    if data.lstrip()[:5] == b"{\\rtf":
+        return None  # RTF decodes as text but is mostly control words; check_upload explains how to convert it
     head = data[:4096]
     if b"\x00" in head:
         return None
@@ -235,13 +261,28 @@ def parse_xlsx(data: bytes, max_pages: int) -> dict[str, Any]:
 
 
 def parse_image(data: bytes, max_pages: int) -> dict[str, Any]:
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageOps, ImageSequence
 
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))  # phone photos carry their rotation in EXIF
-    text = ocr_image(_shrink(img))
-    if not text.strip():
+    if _image_format(data) == "heif":
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+    src = Image.open(io.BytesIO(data))
+    # Multi-page TIFFs are scanner output: OCR each page. A GIF's later frames are animation, so read only the first.
+    frames = ImageSequence.Iterator(src) if src.format == "TIFF" else [src]
+    cap = min(max_pages, MAX_OCR_PAGES)
+    sections, i = [], 0
+    for i, frame in enumerate(frames, 1):
+        if i > cap:
+            break
+        img = ImageOps.exif_transpose(frame).convert("RGB")  # phone photos carry their rotation in EXIF
+        text = ocr_image(_shrink(img))
+        if text.strip():
+            sections.append({"page": i, "heading": "Image text (OCR)" if i == 1 else f"Page {i} (OCR)", "text": text})
+    if not sections:
         raise ValueError("No readable text found in the image.")
-    return {"pages": 1, "sections": [{"page": 1, "heading": "Image text (OCR)", "text": text}], "ocr_pages": 1}
+    pages = min(i, cap)
+    return {"pages": pages, "sections": sections, "ocr_pages": pages}
 
 
 def parse_text(data: bytes, max_pages: int) -> dict[str, Any]:

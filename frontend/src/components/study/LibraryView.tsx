@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StudyError, fmtBytes, studyApi, type StudyDoc } from "@/lib/study";
 
-const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv,.html,.htm,.png,.jpg,.jpeg,.webp";
+const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv,.html,.htm,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.gif,.bmp";
 const STATUS: Record<StudyDoc["status"], string> = {
   queued: "Waiting",
   parsing: "Reading",
