@@ -9,7 +9,7 @@ This is the plan for the agent and its pages: what has shipped, what's next, and
 | 0 | Eval sets + baseline numbers | Baseline report committed | **Done.** 40 multi-hop + 12 unanswerable questions (`backend/data/eval/agent_qa.json`); report in [agent-eval.md](agent-eval.md) |
 | 1 | Agent loop + third race column + clue grid | Beats the pipeline on multi-hop; no regression | **Done.** Full-evidence rate 0.85 vs 0.75, 95% CI of the difference [+0.03, +0.20], enforced in CI (`tests/test_agent.py`); all 300 earlier tests still pass |
 | 2 | "Find that movie" playground | Beats single-shot search on top-1; works at 390 px | Not started: **needs a data-source decision** (below) |
-| 3 | "Try it yourself" uploads | Every fixture passes; security tests pass | Not started: **needs a parser and hosting decision** (below) |
+| 3 | "Try it yourself" uploads | Every fixture passes; security tests pass | **Done, as the study library** (`/study`, `app/study`): PDF, Office, links and photos with RapidOCR, every security item below with a test (`tests/test_study.py`), on a free Hugging Face Space. See [study-deploy.md](study-deploy.md) and [demo-guide.md](demo-guide.md) |
 | 4 | Trained reranker | Held-out MRR gain with a CI, or documented as not worth it | Not started; the off-the-shelf baseline is measured already |
 | 5 | Core package, CLI, offline mode | Offline socket test passes; guides updated | Not started: **needs a local-model decision** (below) |
 
@@ -41,7 +41,9 @@ Known gaps, to fix with evidence from the eval:
 
 **Design notes:** the clue chips, candidate list and grid from phase 1 carry over directly. Add `structured_query` over a small metric layer (year range, runtime band, genre, country) for clues like "90s" or "French". Follow-ups ("no, it's older than that") edit the clue list and re-run from the current candidates. Hedged clues already exist (dashed chips, dropped when nothing matches).
 
-## Phase 3: "Try it yourself" (decisions needed)
+## Phase 3: "Try it yourself" (done: the study library)
+
+Decided: option (b), lightweight parsers (pypdfium2, python-docx, python-pptx, openpyxl) plus RapidOCR (ONNX) in a separate process with a timeout. It fits a free 16 GB Hugging Face Space without Docling's layout models. Instead of a per-session index with a TTL, uploads go to a password-protected personal library synced to a private dataset, because that is what daily study needs. The notes below were the plan.
 
 - **Parser:** [Docling](https://github.com/docling-project/docling) (MIT) handles PDF, DOCX, PPTX, XLSX, HTML and images with layout and OCR, but needs about 1–2 GB of RAM with its layout models. Options: (a) a separate parse worker on a bigger instance, (b) Docling with OCR off on the main host and a lighter OCR (RapidOCR/ONNX) behind a flag, or (c) parse in the browser for text formats only. **This changes the deploy target, so it's your call.**
 - **Contextual chunks:** prepend a one-line document and section summary to each chunk before embedding (Anthropic's contextual retrieval). Generate the summary with the fast model at ingest; with no key, use the title + heading path.

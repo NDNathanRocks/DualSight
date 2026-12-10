@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { fetchDomains, getSessionId } from "@/lib/api";
 import type { CitationFocus, CitationTarget } from "@/lib/citations";
 import { B2B_DOMAIN, DEFAULT_DOMAIN, STATIC_DOMAINS, cachePreset, findDomain, heroPreset } from "@/lib/domains";
@@ -23,6 +24,9 @@ import type { ContextMode, Domain, DomainInfo, DomainPreset, ModelMode, PresetId
 import { TOUR } from "@/lib/brand";
 import { useEmbedResize } from "@/lib/useEmbedResize";
 import { useTour } from "@/lib/useTour";
+
+// The study library is a separate deployment; link to it only when this build knows where it lives.
+const STUDY_LINKED = Boolean(process.env.NEXT_PUBLIC_STUDY_API_URL);
 import { useRace, useRunClock } from "@/lib/useRace";
 import { B2BNudge } from "./Banners";
 import { ChatTurn } from "./ChatTurn";
@@ -377,6 +381,11 @@ export function RaceArena() {
               >
                 Documents
               </button>
+              {STUDY_LINKED && (
+                <Link href="/study" className="rounded-full px-3 py-1.5 text-mute hover:bg-raised hover:text-ink" title="The same agent on your own documents">
+                  Your documents
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => void startTour()}

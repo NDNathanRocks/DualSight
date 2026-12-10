@@ -10,6 +10,8 @@ The replies appear side by side, with a verdict on which is right, how long each
 
 **Try it: [aegis-ai-race.vercel.app](https://aegis-ai-race.vercel.app/)** · or start the [guided tour](https://aegis-ai-race.vercel.app/?tour=1)
 
+**Guides:** [what it costs a small, mid-sized or enterprise business](docs/business-and-costs.md) · [how the race and the study library connect, and a five-minute demo script](docs/demo-guide.md) · [put your study library online for free](docs/study-deploy.md)
+
 ![A diet-order audit: both assistants total the order, but only DualSight lists every rule the order breaks](docs/chat-nutrition-trap.png)
 
 ## How to use it
@@ -44,6 +46,8 @@ The same agent, pointed at **your** course material. A private app at `/study`, 
 - **Robust on free tiers:** Groq → Groq's smaller model (a separate quota) → an optional Gemini or local Ollama fallback → if all are out, the best passages are shown, labelled, instead of an error.
 
 It runs free on a Hugging Face Space with your library kept in a private Hugging Face dataset (versioned, restored on restart), and installs on your phone's home screen. Setup, limits and security: [`docs/study-deploy.md`](docs/study-deploy.md).
+
+**How it connects to the race:** it *is* the DualSight Agent, the same search, evidence check and fact-check code, pointed at your uploads instead of the demo knowledge bases. Improvements measured in the race carry over. When the frontend knows where the library lives (`NEXT_PUBLIC_STUDY_API_URL`), the race shows a **Your documents** link to it. To let other people try it without seeing your notes, run a second demo library: [`docs/demo-guide.md`](docs/demo-guide.md).
 
 ## Why not just a chatbot with a big context window?
 
@@ -92,6 +96,8 @@ Each topic has three suggested questions, each showing one way ordinary chatbots
 The knowledge bases are small and contain deliberate traps, such as an expired promotion, a superseded contract or another country's rules, which a careless answer will quote.
 
 ## Why it matters for a business
+
+Costs per question and per month for a small business, a mid-sized company and an enterprise, plus what each still needs built: [`docs/business-and-costs.md`](docs/business-and-costs.md).
 
 | | |
 |---|---|
@@ -382,15 +388,17 @@ backend/
   app/llm/         Groq client, rate-limit-aware gateway, simulator
   app/domains/     per-domain answer keys and calculators
   app/eval/        grounding critic, RAG triad, retrieval and cache evaluations
+  app/study/       the private study library: uploads, parsing and OCR, storage and sync, login, flashcards
   data/corpus/     the four knowledge bases;  data/eval/  labeled evaluation sets
   scripts/         bench.py, live_accuracy.py, profile_retrieval.py
   tests/
 frontend/src/      components/ (RaceArena chat page, ChatTurn, answer cards, BehindTheScenes), lib/ (SSE parser, reducers,
                    steps.ts pipeline summary, markdown.ts reply formatting, tour copy in brand.ts), __tests__/
-docs/              evaluation reports, benchmarks, security notes, design contract, screenshots
+docs/              evaluation reports, benchmarks, security notes, design contract, business costs, demo and deploy guides
+scripts/           prepare-study-space.sh: copy the backend into a Hugging Face Space clone
 ```
 
-Security notes: [`docs/security.md`](docs/security.md). Agent roadmap (movie playground, uploads, trained reranker, private local mode): [`docs/agent-roadmap.md`](docs/agent-roadmap.md). What went wrong and what I'd change: [`LESSONS.md`](LESSONS.md). Design contract: [`docs/contract-v2.md`](docs/contract-v2.md).
+Security notes: [`docs/security.md`](docs/security.md). Agent roadmap (movie playground, trained reranker, private local mode): [`docs/agent-roadmap.md`](docs/agent-roadmap.md). What went wrong and what I'd change: [`LESSONS.md`](LESSONS.md). Design contract: [`docs/contract-v2.md`](docs/contract-v2.md).
 
 ## Known limitations
 

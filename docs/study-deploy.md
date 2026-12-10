@@ -50,21 +50,18 @@ Parsing, OCR, embeddings and search all run inside your Space; no paid API is in
    > dataset repo**, your keys are Space **secrets** (never visible), and every API route except `/status` and
    > `/login` needs your password's token.
 
-2. Push the backend into the Space repo:
+2. Push the backend into the Space repo. From this repo's root (Git Bash on Windows):
 
    ```bash
-   git clone https://huggingface.co/spaces/<you>/<space> study-space
-   cp -r backend/app backend/data backend/pyproject.toml backend/Dockerfile backend/.dockerignore study-space/
-   cd study-space
-   cat > README.md <<'MD'
-   ---
-   title: Study
-   sdk: docker
-   app_port: 8000
-   ---
-   MD
-   git add . && git commit -m "Study library backend" && git push
+   git clone https://huggingface.co/spaces/<you>/<space> ../study-space
+   scripts/prepare-study-space.sh ../study-space
+   cd ../study-space && git add -A && git commit -m "Study library backend" && git push
    ```
+
+   The script copies `backend/app`, `backend/data`, `pyproject.toml`, the `Dockerfile` and `.dockerignore`, and
+   writes the Space's `README.md` header (`sdk: docker`, `app_port: 8000`). It never copies `.env`, virtualenvs or
+   your local library. Pushing asks for your Hugging Face username and an access token with write access to the
+   Space. Run the same three commands again whenever you pull updates to this repo.
 
 3. In the Space's **Settings → Variables and secrets**, add these as **secrets**:
 
@@ -84,7 +81,7 @@ Parsing, OCR, embeddings and search all run inside your Space; no paid API is in
    | `CORS_ORIGINS` | your Vercel URL, e.g. `https://your-app.vercel.app` |
    | `TRUST_PROXY` | `1` |
    | `STUDY_FALLBACK_BASE_URL` | *(optional)* `https://generativelanguage.googleapis.com/v1beta/openai/` |
-   | `STUDY_FALLBACK_MODEL` | *(optional)* a current Gemini Flash model id, e.g. `gemini-2.5-flash` |
+   | `STUDY_FALLBACK_MODEL` | *(optional)* a current Gemini Flash model id, e.g. `gemini-3.8-flash` (free tier as of December 2026) |
 
 4. The Space builds (about 5 minutes the first time). Check
    `https://<you>-<space>.hf.space/api/study/status` returns `{"enabled": true}`.
@@ -97,7 +94,8 @@ In Vercel → your project → Settings → Environment Variables, add
 NEXT_PUBLIC_STUDY_API_URL=https://<you>-<space>.hf.space
 ```
 
-and redeploy (the value is baked in at build time, and also added to the page's Content-Security-Policy). Open
+and redeploy (the value is baked in at build time, and also added to the page's Content-Security-Policy; it also
+makes the race's header show a **Your documents** link). Open
 `https://your-app.vercel.app/study`, sign in, and on your phone use **Add to Home Screen** to get an app icon.
 
 ## How your data is kept safe

@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     study_hf_token: str | None = None  # a write token for that repo only (fine-grained)
     # Extra OpenAI-compatible fallback used when both Groq models are rate-limited, e.g. Google AI Studio's free tier:
     #   STUDY_FALLBACK_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-    #   STUDY_FALLBACK_MODEL=gemini-2.5-flash   STUDY_FALLBACK_API_KEY=...
+    #   STUDY_FALLBACK_MODEL=gemini-3.8-flash   STUDY_FALLBACK_API_KEY=...
     # or a local server (llama.cpp / Ollama) for fully private use: http://localhost:11434/v1
     study_fallback_base_url: str | None = None
     study_fallback_model: str | None = None

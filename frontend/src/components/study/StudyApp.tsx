@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { StudyError, getToken, setToken, studyApi, tokenExpired, type Collection } from "@/lib/study";
 import { AskView } from "./AskView";
 import { LibraryView } from "./LibraryView";
@@ -37,6 +38,12 @@ function Login({ onIn }: { onIn: () => void }) {
         <div>
           <h1 className="font-serif text-3xl">Study</h1>
           <p className="mt-1 text-[14px] text-mute">Your private library. Ask your notes, review flashcards.</p>
+          <p className="mt-1 text-[12px] text-faint">
+            Powered by the DualSight Agent.{" "}
+            <Link href="/" className="underline hover:text-ink">
+              See how it compares with a plain chatbot
+            </Link>
+          </p>
         </div>
         <input
           type="password"
@@ -185,6 +192,9 @@ export function StudyApp() {
             Set <code>STUDY_PASSWORD</code> on your backend (see docs/study-deploy.md) and point{" "}
             <code>NEXT_PUBLIC_STUDY_API_URL</code> at it.
           </p>
+          <Link href="/" className="mt-4 inline-block text-[14px] underline">
+            Back to the DualSight demo
+          </Link>
         </div>
       </main>
     );
