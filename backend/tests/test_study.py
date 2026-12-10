@@ -185,7 +185,8 @@ def study_client(tmp_path):
     from app.main import create_app
 
     s = Settings(groq_api_key=None, redis_url=None, database_url=None, embedding_backend="hashing",
-                 study_password=PASSWORD, study_data_dir=tmp_path / "study", rate_limit_per_min=10_000)
+                 study_password=PASSWORD, study_data_dir=tmp_path / "study", rate_limit_per_min=10_000,
+                 study_reranker="off")  # offline tests: no model download
     # A real IPv4 peer address: TestClient's default host "testclient" isn't an IP and once hid a login crash.
     with TestClient(create_app(s), client=("203.0.113.7", 50000)) as c:
         yield c
@@ -292,6 +293,20 @@ def test_follow_ups_never_suggest_the_gap_just_found():
     assert _follow_ups(raw, "melting point") == ["What is the boiling point of oxygen?", "Who named it?"]
     assert _follow_ups(raw, "") == [raw[0], raw[1], raw[4]]
     assert _follow_ups("not a list", "x") == []
+
+
+def test_a_reranker_that_fails_to_load_never_blocks_the_library(tmp_path, monkeypatch):
+    import app.agent.rerank as rerank
+    from app.rag.embeddings import HashingEmbedder
+    from app.study.api import build_study
+
+    def boom(name):
+        raise OSError("no network")
+
+    monkeypatch.setattr(rerank, "get_reranker", boom)
+    s = Settings(groq_api_key=None, study_password=PASSWORD, study_data_dir=tmp_path / "s", study_reranker="some/model")
+    study = build_study(s, HashingEmbedder())
+    assert study is not None and study.reranker is None
 
 
 def test_deleting_the_last_collection_leaves_a_fresh_one(study_client):

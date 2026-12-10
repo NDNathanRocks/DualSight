@@ -363,8 +363,12 @@ def build_study(settings: Settings, embedder) -> StudyApp | None:
     store = Store(settings.study_data_dir)
     from app.agent.rerank import get_reranker
 
-    study = StudyApp(settings, store, embedder, ProviderChain(settings), LibraryIndex(store, embedder), sync,
-                     get_reranker(settings.agent_reranker))
+    try:
+        reranker = get_reranker(settings.study_reranker or settings.agent_reranker)
+    except Exception:  # noqa: BLE001 - a missing model must never take the library down; search works without it
+        log.warning("study reranker %r unavailable; continuing without it", settings.study_reranker, exc_info=True)
+        reranker = None
+    study = StudyApp(settings, store, embedder, ProviderChain(settings), LibraryIndex(store, embedder), sync, reranker)
     if not store.collections():
         store.create_collection("My course")
     if sync:

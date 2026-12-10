@@ -10,7 +10,7 @@ The replies appear side by side, with a verdict on which is right, how long each
 
 **Try it: [aegis-ai-race.vercel.app](https://aegis-ai-race.vercel.app/)** · or start the [guided tour](https://aegis-ai-race.vercel.app/?tour=1)
 
-**Guides:** [what it costs a small, mid-sized or enterprise business](docs/business-and-costs.md) · [how the race and the study library connect, and a five-minute demo script](docs/demo-guide.md) · [put your study library online for free](docs/study-deploy.md)
+**Guides:** [what it costs a small, mid-sized or enterprise business](docs/business-and-costs.md) · [how the race and the study library connect, and a five-minute demo script](docs/demo-guide.md) · [put your study library online for free](docs/study-deploy.md) · [how accurate the study library is, and why it isn't a trained model](docs/study-retrieval-eval.md)
 
 ![A diet-order audit: both assistants total the order, but only DualSight lists every rule the order breaks](docs/chat-nutrition-trap.png)
 
@@ -323,6 +323,7 @@ python scripts/bench.py                              # latency and cost
 | `DATABASE_URL` | backend | pgvector index; absent or unreachable = local NumPy index |
 | `AGENT_RERANKER` | backend | Optional cross-encoder for the agent's evidence check, e.g. `Xenova/ms-marco-MiniLM-L-6-v2` (~175 MB more RAM; off by default) |
 | `AGENT_MAX_ROUNDS` / `AGENT_MAX_TOOL_CALLS` / `AGENT_EVIDENCE_CAP` | backend | Agent search caps (default 3 / 12 / 6) |
+| `STUDY_RERANKER` | backend | Optional cross-encoder for the study agent (off by default; measured in [`docs/study-retrieval-eval.md`](docs/study-retrieval-eval.md)) |
 | `NEXT_PUBLIC_API_URL` | frontend (build time) | Backend URL as seen by the visitor's browser |
 | `NEXT_PUBLIC_STUDY_API_URL` | frontend (build time) | Optional: the study library backend (e.g. your Hugging Face Space). Shows the **Your documents** link and adds the URL to the page's CSP |
 

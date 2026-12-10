@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     study_fallback_base_url: str | None = None
     study_fallback_model: str | None = None
     study_fallback_api_key: str | None = None
+    # Optional cross-encoder for the study agent, e.g. "Xenova/ms-marco-MiniLM-L-12-v2" (ONNX, CPU, ~130 MB RAM).
+    # Off by default: it ranks better, but didn't change which passages reach the answer model on 600 benchmark
+    # questions, and it triples search time (docs/study-retrieval-eval.md). Falls back to AGENT_RERANKER when unset.
+    study_reranker: str = ""
 
     # --- Security ---
     trust_proxy: bool = False  # honour X-Forwarded-For only behind a proxy we control (TRUST_PROXY=1)
