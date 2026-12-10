@@ -52,7 +52,8 @@ class StudyApp:
     llm: ProviderChain
     index: LibraryIndex
     sync: Any = None
-    reranker: Any = None
+    reranker: Any = None  # re-scores search candidates (AGENT_RERANKER; off by default)
+    gate: Any = None  # second opinion before a refusal (STUDY_RERANKER)
     ingest_sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1))
     tasks: set = field(default_factory=set)
     throttle: auth.LoginThrottle = field(default_factory=auth.LoginThrottle)
@@ -282,7 +283,7 @@ async def ask_route(cid: str, body: AskBody, request: Request) -> StreamingRespo
 
     async def events():
         async for name, data in ask(study.store, study.index, study.llm, study.embedder, cid, body.question,
-                                    body.style, study.reranker):
+                                    body.style, study.reranker, study.gate):
             yield {"event": name, "data": data}
 
     return StreamingResponse(sse_stream(events(), em), media_type="text/event-stream", headers=SSE_HEADERS)
@@ -363,12 +364,15 @@ def build_study(settings: Settings, embedder) -> StudyApp | None:
     store = Store(settings.study_data_dir)
     from app.agent.rerank import get_reranker
 
-    try:
-        reranker = get_reranker(settings.study_reranker or settings.agent_reranker)
-    except Exception:  # noqa: BLE001 - a missing model must never take the library down; search works without it
-        log.warning("study reranker %r unavailable; continuing without it", settings.study_reranker, exc_info=True)
-        reranker = None
-    study = StudyApp(settings, store, embedder, ProviderChain(settings), LibraryIndex(store, embedder), sync, reranker)
+    def load(name: str, role: str):
+        try:
+            return get_reranker(name)
+        except Exception:  # noqa: BLE001 - a missing model must never take the library down; it works without one
+            log.warning("%s %r unavailable; continuing without it", role, name, exc_info=True)
+            return None
+
+    study = StudyApp(settings, store, embedder, ProviderChain(settings), LibraryIndex(store, embedder), sync,
+                     load(settings.agent_reranker, "search reranker"), load(settings.study_reranker, "refusal check"))
     if not store.collections():
         store.create_collection("My course")
     if sync:

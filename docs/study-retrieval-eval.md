@@ -1,7 +1,7 @@
 # Study library: how accurate is it, and can we do better?
 
-Measured December 2026. Reproduce with `cd backend && python -m app.eval.study_retrieval` (downloads the two public
-datasets into `backend/.cache/eval` on first run; nothing is committed).
+Measured December 2026. Reproduce with `cd backend && python -m app.eval.study_retrieval` (search, offline) and `python -m
+app.eval.study_live` (live answers; needs a Groq key). Datasets download into `backend/.cache/eval`, never committed.
 
 ## What the study library is
 
@@ -51,16 +51,83 @@ Two public datasets with human relevance labels, run through the study app's own
 | + MiniLM-L-6 reranker | 0.773 | 0.967 | 46–133 ms |
 | + MiniLM-L-12 reranker | 0.773 | 0.970 | 68–182 ms |
 
-## Decisions
+## Decisions from the retrieval benchmark
 
-- **No reranker by default.** It ranks the best passage higher (SQuAD: first result right 79% → 92% of the time), but the agent already
-  sends up to six passages, so the right one was there anyway: end-to-end recall moved by one or two questions in 300,
-  within noise, for 130 MB of RAM and 3–5x the search time. It stays available as `STUDY_RERANKER`.
+- **No reranker on every search.** It ranks the best passage higher (SQuAD: first result right 79% → 92% of the
+  time), but the agent already sends up to six passages, so the right one was there anyway: end-to-end recall moved by
+  one or two questions in 300, within noise, at 3–5x the search time. (`AGENT_RERANKER` still turns it on.)
 - **Keep `bge-small`.** `bge-base` helps on scientific claims (+3 points R@5) and is slightly worse on Wikipedia, at 3x
   the memory and far slower indexing on a 2-vCPU host. Switching would also mean re-indexing every saved library.
-- **Where the remaining misses are.** On note-like material, 97% of questions get the right passage. The other 3%,
-  and most SciFact misses, are questions worded very differently from the source. The agent's honest "not in your
-  documents" / "Partly covered" labels are the safeguard there.
+- **Sending more passages doesn't help.** Evidence recall is the same with 6, 8 or 10 passages (SQuAD 0.967, SciFact
+  0.780): the misses are passages the search never surfaces, not ones cut off by the limit.
+
+## Round two: where answers actually went wrong, and the fixes
+
+Searching well isn't the same as answering well, so this round looked at verdicts and live answers.
+
+### 1. Wrong refusals: a second opinion before "not in your documents"
+
+The agent refuses for free (no model call) when no part of the question is covered. On answerable questions that
+happened 9 times in 300 on SQuAD and 24 on SciFact, and in 7 and 14 of those the right passage was already in hand.
+Plain similarity can't tell those apart from truly off-topic questions (the score ranges overlap), but a cross-encoder
+can:
+
+| Questions about to be refused | Cross-encoder relevance, median |
+|---|---:|
+| Right passage present (SQuAD / SciFact) | 0.93 / 0.77 |
+| Topic absent: the other dataset's questions | 0.000 / 0.000 (90% below 0.01) |
+
+So a refusal now gets a second opinion from `Xenova/ms-marco-MiniLM-L-6-v2` (`STUDY_RERANKER`, ~80 MB, baked into the
+image), and the passages go to the answer model when it scores 0.3 or more. It only runs on questions about to be
+refused, so normal questions cost nothing extra. At 0.3: SQuAD 6 of 7 wrong refusals fixed, SciFact 10 of 14, while
+only 2 of 228 off-topic questions are let through (and the answer model still checks those).
+
+### 2. Typos: corrected against your own notes
+
+One misspelled word used to sink a question: the keyword search misses it and the coverage check reads an unknown
+word as "the notes don't cover this". Questions are now corrected against the library's own vocabulary
+(`app/study/spell.py`: Damerau-Levenshtein, one edit in 5–7 letter words, two in longer ones, 6–18 ms per question).
+It can only correct *to* a word in your documents, so genuinely off-topic words are left alone. The app shows what it
+did ("Read 'pleuobrachia' as 'pleurobrachia'").
+
+| One typo per question (300 each) | Right passage reaches the model | Wrongly refused |
+|---|---:|---:|
+| SQuAD, before | 0.913 | 50 |
+| SQuAD, with correction | **0.970** (clean: 0.967) | **6** |
+| SciFact, before | 0.733 | 38 |
+| SciFact, with correction | **0.780** (clean: 0.780) | **20** |
+
+Clean questions are unaffected (0.967 → 0.970, 0.780 → 0.780) and off-topic questions are still refused
+(127 → 127 and 101 → 98 of 150).
+
+### 3. The answer model: synonyms match, changed premises don't
+
+Live answers (`python -m app.eval.study_live`, 35 Wikipedia articles uploaded through the API, `gpt-oss-120b`) showed
+two opposite errors: refusing because the passage said "British" where the question said "English", and answering a
+trick question about a move "to Wola" with the passage's fact about a move "to Warsaw". The answer instructions now
+say both: synonyms, paraphrases and misspellings match; a different person, place, date or number, or an inverted
+premise, does not carry over.
+
+| Live, same questions, same grader | Before round two | After |
+|---|---:|---:|
+| Answerable (SQuAD) | 18/25 | 18/25 |
+| Answerable, but the search alone refuses | 5/9 | **7/9** |
+| Trick questions (SQuAD v2 unanswerable): refused or gap named | 4/8 (50%) | **9/15 (60%)** |
+| Off-topic questions refused | 10/10 | 10/10 (9 at no cost) |
+
+(The "before" trick figure counts only the 8 answers the model produced; 7 more hit Groq's per-minute limit, so the
+eval now paces itself.) The grader is SQuAD-style word overlap, no LLM judge.
+
+### What's left, honestly
+
+- **2 of 25 answerable misses are search misses** (the passage ranks 7th or lower). Four more are defensible readings
+  of ambiguous questions: the model named a different true action for "what did the English do", or read "Columbia
+  President" as Columbia University rather than Colombia.
+- **Trick questions are the hardest case.** About 4 in 10 still get answered when the question swaps one detail
+  ("forced from Parliament" vs "resigns"). These are written to fool readers; the "Partly covered" label and the
+  numbered sources are the defence, so check the passage when it matters.
+- **Free-tier limits.** Groq allows about 8,000 tokens a minute; an answer uses about 2,000. Asking faster than one
+  question every ~15 seconds falls back to showing passages (clearly labelled) instead of failing.
 
 ## Should we train a model? (RTX 5080, 16 GB)
 
@@ -75,5 +142,5 @@ Two public datasets with human relevance labels, run through the study app's own
   hosting it at home means your PC must be on for "access from anywhere".
 
 **Where the GPU could help later:** fine-tuning the *search* models (the reranker or embedder) on your own subject,
-as planned in [agent-roadmap.md](agent-roadmap.md). With retrieval already at 97% on note-like text, that's worth
-doing only if a specific course shows misses. The benchmark above is the yardstick to prove a gain before shipping.
+as planned in [agent-roadmap.md](agent-roadmap.md). With the right passage already reaching the model for 97% of
+note-like questions, typos included, that's worth doing only if a specific course shows misses. The benchmark above is the yardstick to prove a gain before shipping.

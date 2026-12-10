@@ -295,6 +295,45 @@ def test_follow_ups_never_suggest_the_gap_just_found():
     assert _follow_ups("not a list", "x") == []
 
 
+@pytest.mark.parametrize(("score", "rescued"), [(0.95, True), (0.01, False)])
+def test_a_refusal_gets_a_second_opinion_before_it_ships(study_client, monkeypatch, score, rescued):
+    """The search refuses when no clue is covered; a cross-encoder that rates a passage as answering the question
+    overrides that, and the answer model decides. Measured: this fixes most wrong refusals (study-retrieval-eval.md)."""
+    from app.agent.search import AgentSearch
+    from app.study.llm import Completion
+
+    c = study_client
+    h = _login(c)
+    cid = c.get("/api/study/collections", headers=h).json()[0]["id"]
+    name, data, question, _ = fixture("txt")
+    c.post(f"/api/study/collections/{cid}/documents", headers=h, files=[("files", (name, data, "text/plain"))])
+    _wait_ready(c, h, cid, 1)
+    study = c.app.state.study
+
+    real = AgentSearch.sufficiency
+    monkeypatch.setattr(AgentSearch, "sufficiency", lambda self, st: "insufficient" if st.round >= 1 else real(self, st))
+
+    class Gate:
+        def relevance(self, q, docs):
+            return [score for _ in docs]
+
+    monkeypatch.setattr(study, "gate", Gate())
+    calls = []
+
+    async def fake(messages, max_tokens=1200):
+        calls.append(messages)
+        return Completion(json.dumps({"answer": "From the notes.", "missing": "", "citations": [], "confidence": 0.6,
+                                      "follow_ups": []}), "groq", "test-model", 10, 5)
+
+    monkeypatch.setattr(study.llm, "complete_json", fake)
+    ans = dict(_ask(c, h, cid, question))["answer"]
+    if rescued:
+        assert ans["mode"] == "llm" and ans["rescued"] is True and len(calls) == 1
+        assert "wasn't sure" in calls[0][1]["content"]  # the model is told to check, not to trust the passages
+    else:
+        assert ans["mode"] == "refused" and not calls  # still $0: nothing is sent to the model
+
+
 def test_a_reranker_that_fails_to_load_never_blocks_the_library(tmp_path, monkeypatch):
     import app.agent.rerank as rerank
     from app.rag.embeddings import HashingEmbedder
@@ -306,7 +345,33 @@ def test_a_reranker_that_fails_to_load_never_blocks_the_library(tmp_path, monkey
     monkeypatch.setattr(rerank, "get_reranker", boom)
     s = Settings(groq_api_key=None, study_password=PASSWORD, study_data_dir=tmp_path / "s", study_reranker="some/model")
     study = build_study(s, HashingEmbedder())
-    assert study is not None and study.reranker is None
+    assert study is not None and study.reranker is None and study.gate is None
+
+
+def test_typos_are_corrected_only_to_words_in_the_library():
+    from app.study.spell import Vocabulary
+
+    v = Vocabulary(["Pleurobrachia has a mouth at the narrow end.", "Glycolysis yields two ATP per glucose."])
+    fixed, fixes = v.fix("Where is the mouth on the pleuobrachia? How much ATP does glycolisys make?")
+    assert fixes == {"pleuobrachia": "pleurobrachia", "glycolisys": "glycolysis"}
+    assert "pleurobrachia" in fixed and "glycolysis" in fixed
+    # Words the notes never use and that aren't near-misses stay as they are, so off-topic questions are still refused.
+    assert v.fix("What do dolphins eat?") == ("What do dolphins eat?", {})
+    assert v.fix("How many ATP?")[1] == {}  # short words are never "corrected"
+
+
+def test_a_misspelled_question_still_finds_its_passage(study_client):
+    c = study_client
+    h = _login(c)
+    cid = c.get("/api/study/collections", headers=h).json()[0]["id"]
+    text = "Ctenophore anatomy. In Pleurobrachia the mouth is located at the narrow end of the body."
+    c.post(f"/api/study/collections/{cid}/documents", headers=h, files=[("files", ("cteno.txt", text.encode(), "text/plain"))])
+    _wait_ready(c, h, cid, 1)
+    events = _ask(c, h, cid, "Where is the mouth on the pleuobrachia?")
+    spelled = [d for e, d in events if e == "status" and d.get("phase") == "spelling"]
+    assert spelled and "pleurobrachia" in spelled[0]["detail"]
+    ans = dict(events)["answer"]
+    assert ans["mode"] != "refused" and "narrow end" in " ".join(s["text"] for s in ans["sources"])
 
 
 def test_deleting_the_last_collection_leaves_a_fresh_one(study_client):

@@ -323,7 +323,7 @@ python scripts/bench.py                              # latency and cost
 | `DATABASE_URL` | backend | pgvector index; absent or unreachable = local NumPy index |
 | `AGENT_RERANKER` | backend | Optional cross-encoder for the agent's evidence check, e.g. `Xenova/ms-marco-MiniLM-L-6-v2` (~175 MB more RAM; off by default) |
 | `AGENT_MAX_ROUNDS` / `AGENT_MAX_TOOL_CALLS` / `AGENT_EVIDENCE_CAP` | backend | Agent search caps (default 3 / 12 / 6) |
-| `STUDY_RERANKER` | backend | Optional cross-encoder for the study agent (off by default; measured in [`docs/study-retrieval-eval.md`](docs/study-retrieval-eval.md)) |
+| `STUDY_RERANKER` | backend | Cross-encoder that double-checks a "not in your documents" answer before it ships (default `Xenova/ms-marco-MiniLM-L-6-v2`; `off` to disable). Measured in [`docs/study-retrieval-eval.md`](docs/study-retrieval-eval.md) |
 | `NEXT_PUBLIC_API_URL` | frontend (build time) | Backend URL as seen by the visitor's browser |
 | `NEXT_PUBLIC_STUDY_API_URL` | frontend (build time) | Optional: the study library backend (e.g. your Hugging Face Space). Shows the **Your documents** link and adds the URL to the page's CSP |
 

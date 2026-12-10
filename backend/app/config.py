@@ -68,10 +68,11 @@ class Settings(BaseSettings):
     study_fallback_base_url: str | None = None
     study_fallback_model: str | None = None
     study_fallback_api_key: str | None = None
-    # Optional cross-encoder for the study agent, e.g. "Xenova/ms-marco-MiniLM-L-12-v2" (ONNX, CPU, ~130 MB RAM).
-    # Off by default: it ranks better, but didn't change which passages reach the answer model on 600 benchmark
-    # questions, and it triples search time (docs/study-retrieval-eval.md). Falls back to AGENT_RERANKER when unset.
-    study_reranker: str = ""
+    # Cross-encoder (ONNX, CPU, ~80 MB) that double-checks a refusal before the study library says "not in your
+    # documents": it fixed most wrong refusals on 600 benchmark questions (docs/study-retrieval-eval.md). It runs only
+    # on questions about to be refused. "off" disables it. Re-ranking every search (AGENT_RERANKER) stays off: it
+    # didn't change which passages reach the answer model.
+    study_reranker: str = "Xenova/ms-marco-MiniLM-L-6-v2"
 
     # --- Security ---
     trust_proxy: bool = False  # honour X-Forwarded-For only behind a proxy we control (TRUST_PROXY=1)

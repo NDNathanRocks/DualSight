@@ -12,6 +12,8 @@ RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml','rb'))['pr
 RUN /opt/venv/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
 # OCR models for the study library (~15 MB), baked in so the container never downloads at runtime.
 RUN /opt/venv/bin/python -c "from rapidocr import RapidOCR; RapidOCR()"
+# The study library's refusal check (cross-encoder, ~80 MB), baked in for the same reason. The race never loads it.
+RUN /opt/venv/bin/python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder('Xenova/ms-marco-MiniLM-L-6-v2')"
 # Bake the per-domain chunk vectors (index-<hash>.npy) so a cold container never embeds the corpus at 0.1 vCPU.
 COPY app ./app
 COPY data ./data
