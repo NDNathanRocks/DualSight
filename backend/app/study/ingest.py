@@ -173,7 +173,9 @@ def _ip_allowed(ip: str) -> bool:
     return addr.is_global and not (addr.is_multicast or addr.is_reserved or addr.is_loopback or addr.is_link_local)
 
 
-def check_url(url: str) -> str:
+def check_url(url: str) -> tuple[str, str]:
+    """Validate a link and resolve it once. Returns (url, ip): the fetch connects to that exact ip, so a DNS answer
+    that changes between this check and the connection (rebinding) can't redirect it to an internal address."""
     u = urlparse(url.strip())
     if u.scheme not in ("http", "https") or not u.hostname:
         raise IngestError("Only http(s) links can be added.")
@@ -185,25 +187,49 @@ def check_url(url: str) -> str:
         raise IngestError("That address could not be found.") from e
     if not infos or not all(_ip_allowed(i[4][0]) for i in infos):
         raise IngestError("That address points to a private or local network, which is not allowed.")
-    return url.strip()
+    return url.strip(), str(infos[0][4][0]).split("%")[0]
+
+
+def _pinned(url: str, ip: str | None) -> tuple[str, dict, dict]:
+    """(request url, headers, extensions) that reach `ip` while TLS still verifies the certificate for the hostname."""
+    if ip is None:  # test transports
+        return url, {}, {}
+    u = urlparse(url)
+    host = f"[{ip}]" if ":" in ip else ip
+    netloc = f"{host}:{u.port}" if u.port else host
+    return u._replace(netloc=netloc).geturl(), {"Host": u.netloc}, {"sni_hostname": u.hostname}
 
 
 async def fetch_url(url: str, transport: httpx.AsyncBaseTransport | None = None, resolve=check_url) -> tuple[bytes, str]:
-    """Return (body, final url). Raises IngestError with a user-facing reason."""
-    current = resolve(url)
-    async with httpx.AsyncClient(timeout=URL_TIMEOUT_S, follow_redirects=False, transport=transport,
+    """Return (body, final url). Raises IngestError with a user-facing reason (network errors included)."""
+    try:
+        return await _fetch(url, transport, resolve)
+    except httpx.TimeoutException as e:
+        raise IngestError("The page took too long to respond.") from e
+    except httpx.HTTPError as e:
+        reason = "its security certificate is invalid" if "CERTIFICATE" in str(e).upper() else "the connection failed"
+        raise IngestError(f"Couldn't fetch that page: {reason}.") from e
+
+
+async def _fetch(url: str, transport: httpx.AsyncBaseTransport | None = None, resolve=check_url) -> tuple[bytes, str]:
+    real = transport is None  # injected transports are test doubles with no socket to inspect
+    current, ip = resolve(url)
+    async with httpx.AsyncClient(trust_env=False, timeout=URL_TIMEOUT_S, follow_redirects=False, transport=transport or httpx.AsyncHTTPTransport(trust_env=False),
                                  headers={"User-Agent": "DualSight-Study/1.0 (+personal study library)"}) as client:
         for _ in range(6):
-            async with client.stream("GET", current) as resp:
+            target, headers, ext = _pinned(current, ip)
+            async with client.stream("GET", target, headers=headers, extensions=ext) as resp:
                 stream = resp.extensions.get("network_stream")
                 peer = stream.get_extra_info("server_addr") if stream is not None else None
+                if real and not peer:
+                    raise IngestError("Could not verify where that link connects to.")  # fail closed
                 if peer and not _ip_allowed(str(peer[0])):  # the connection went somewhere the DNS check didn't see
                     raise IngestError("That address points to a private or local network, which is not allowed.")
                 if resp.status_code in (301, 302, 303, 307, 308):
                     loc = resp.headers.get("location")
                     if not loc:
                         raise IngestError("The link redirected nowhere.")
-                    current = resolve(urljoin(current, loc))
+                    current, ip = resolve(urljoin(current, loc))
                     continue
                 if resp.status_code >= 400:
                     raise IngestError(f"The page returned HTTP {resp.status_code}.")

@@ -2,7 +2,7 @@
 token from /login. Nothing here logs document text or questions."""
 import asyncio
 import logging
-import mimetypes
+import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -23,8 +23,23 @@ from app.study.store import Store
 log = logging.getLogger("dualsight.study")
 router = APIRouter(prefix="/study")
 MAX_FILES_PER_UPLOAD = 20
-CONTENT_TYPES = {"pdf": "application/pdf", "image": "application/octet-stream", "text": "text/plain; charset=utf-8",
-                 "html": "text/plain; charset=utf-8"}
+_IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"))
+
+
+def safe_type(kind: str, data: bytes) -> str:
+    """Content type from the bytes we verified at upload, never from the filename: a file can only ever be served as
+    a PDF, a raster image, plain text, or a download. (HTML is served as text, so it can't run.)"""
+    if kind == "pdf" and data.startswith(b"%PDF-"):
+        return "application/pdf"
+    if kind == "image":
+        for magic, t in _IMAGE_MAGIC:
+            if data.startswith(magic):
+                return t
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "image/webp"
+    if kind in ("text", "html"):
+        return "text/plain; charset=utf-8"
+    return "application/octet-stream"
 
 
 @dataclass
@@ -88,7 +103,7 @@ async def login(body: LoginBody, request: Request) -> dict:
     from app.api.race import client_key
 
     study = _app(request)
-    key = client_key(request)
+    key = auth.throttle_key(client_key(request))
     study.throttle.check(key)
     if not auth.check_password(study.settings, body.password):
         study.throttle.fail(key)
@@ -216,15 +231,16 @@ async def document_file(doc_id: str, request: Request) -> Response:
     study = _app(request)
     doc = _document(study, doc_id)
     data = await asyncio.to_thread(study.store.file_path(doc).read_bytes)
-    ctype = CONTENT_TYPES.get(doc["kind"]) or mimetypes.guess_type(doc["filename"])[0] or "application/octet-stream"
-    if doc["kind"] == "image":
-        ctype = mimetypes.guess_type(doc["filename"])[0] or "application/octet-stream"
-        if not ctype.startswith("image/") or ctype == "image/svg+xml":
-            ctype = "application/octet-stream"
-    return Response(data, media_type=ctype, headers={
+    ctype = safe_type(doc["kind"], data)
+    headers = {
         "Content-Security-Policy": "sandbox; default-src 'none'",  # a hostile file can't run script on this origin
+        "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
-    })
+    }
+    if ctype == "application/octet-stream":
+        name = re.sub(r"[^\w.\- ]", "_", doc["filename"])[:120] or "document"
+        headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    return Response(data, media_type=ctype, headers=headers)
 
 
 @router.post("/documents/{doc_id}/retry", dependencies=[Authed])

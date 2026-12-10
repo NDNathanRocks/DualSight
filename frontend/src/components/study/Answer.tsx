@@ -137,10 +137,19 @@ export function PassageSheet({ source, onClose }: { source: Source | null; onClo
     // Open the tab synchronously (popup blockers), then point it at the blob once it has downloaded.
     const win = window.open("", "_blank");
     try {
-      const url = await studyApi.fileUrl(source.doc_id);
-      const target = url + (source.page ? `#page=${source.page}` : "");
-      if (win) win.location.href = target;
-      else window.location.href = target;
+      const { url, download } = await studyApi.fileUrl(source.doc_id);
+      if (download) {
+        // Not safely viewable in a tab (e.g. Word or PowerPoint): save it instead.
+        win?.close();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = source.doc_title;
+        a.click();
+      } else {
+        const target = url + (source.page ? `#page=${source.page}` : "");
+        if (win) win.location.href = target;
+        else window.location.href = target;
+      }
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
       win?.close();

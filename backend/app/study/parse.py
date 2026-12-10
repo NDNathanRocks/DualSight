@@ -110,6 +110,12 @@ def ocr_image(img) -> str:
     return "\n".join(" ".join(t for _, t in sorted(line)) for line in lines)
 
 
+def _guard_images() -> None:
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = 40_000_000  # Pillow raises DecompressionBombError past 2x this (an 8000x10000 photo)
+
+
 def _shrink(img, max_side: int = 2400):
     w, h = img.size
     scale = max_side / max(w, h)
@@ -130,7 +136,8 @@ def parse_pdf(data: bytes, max_pages: int) -> dict[str, Any]:
         text = page.get_textpage().get_text_range() or ""
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         if len(text.strip()) < OCR_MIN_CHARS and ocr_pages < MAX_OCR_PAGES:
-            img = page.render(scale=2).to_pil()
+            w, h = page.get_size()  # points; never render a bitmap larger than ~2400 px on its long side
+            img = page.render(scale=max(0.1, min(2.0, 2400 / max(w, h, 1)))).to_pil()
             ocr = ocr_image(_shrink(img))
             if len(ocr.strip()) > len(text.strip()):
                 text, ocr_pages = ocr, ocr_pages + 1
@@ -308,6 +315,7 @@ def parse_bytes(data: bytes, kind: str, max_pages: int = 400) -> dict[str, Any]:
 
 
 def main() -> None:
+    _guard_images()
     path, kind, max_pages = sys.argv[1], sys.argv[2], int(sys.argv[3])
     if kind not in PARSERS:
         raise SystemExit(f"unknown kind {kind}")

@@ -85,10 +85,10 @@ async def test_redirect_to_a_private_address_is_rejected():
     def handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data"})
 
-    def resolve(url: str) -> str:
+    def resolve(url: str):
         if "169.254" in url:
             raise IngestError("private")
-        return url
+        return url, None
 
     with pytest.raises(IngestError, match="private"):
         await fetch_url("https://example.org/notes", transport=httpx.MockTransport(handler), resolve=resolve)
@@ -99,7 +99,7 @@ async def test_url_body_is_capped():
         return httpx.Response(200, content=b"a" * (11 * 1024 * 1024))
 
     with pytest.raises(IngestError, match="10 MB"):
-        await fetch_url("https://example.org/big", transport=httpx.MockTransport(handler), resolve=lambda u: u)
+        await fetch_url("https://example.org/big", transport=httpx.MockTransport(handler), resolve=lambda u: (u, None))
 
 
 # ---- auth ----------------------------------------------------------------------------------------------------------
@@ -301,3 +301,71 @@ def test_only_real_follow_ups_inherit_the_previous_topic(q, follow):
     from app.study.answer import is_follow_up
 
     assert is_follow_up(q) is follow
+
+
+# ---- security review follow-ups -------------------------------------------------------------------------------------
+def test_fetch_connects_to_the_ip_it_validated():
+    from app.study.ingest import _pinned
+
+    url, headers, ext = _pinned("https://example.org:8443/notes?x=1", "93.184.215.14")
+    assert url == "https://93.184.215.14:8443/notes?x=1"
+    assert headers == {"Host": "example.org:8443"} and ext == {"sni_hostname": "example.org"}
+    assert _pinned("http://example.org/a", "2606:2800:21f:cb07::1")[0] == "http://[2606:2800:21f:cb07::1]/a"
+
+
+async def test_fetch_fails_closed_without_a_peer_address(monkeypatch):
+    """With the real transport, a connection whose peer can't be read is refused rather than trusted."""
+    from app.study import ingest
+
+    class NoPeer(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            return httpx.Response(200, content=b"hello")
+
+    monkeypatch.setattr(ingest.httpx, "AsyncHTTPTransport", lambda **_: NoPeer())
+    with pytest.raises(IngestError, match="verify"):
+        await fetch_url("https://example.org/", resolve=lambda u: (u, "93.184.215.14"))
+
+
+@pytest.mark.parametrize(("kind", "data", "want"), [
+    ("image", b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "application/octet-stream"),
+    ("image", b"\x89PNG\r\n\x1a\nrest", "image/png"),
+    ("html", b"<script>alert(1)</script>", "text/plain; charset=utf-8"),
+    ("docx", b"PK\x03\x04", "application/octet-stream"),
+    ("pdf", b"<html>not a pdf", "application/octet-stream"),
+])
+def test_files_are_served_by_content_never_by_filename(kind, data, want):
+    from app.study.api import safe_type
+
+    assert safe_type(kind, data) == want
+
+
+def test_throttle_survives_a_flood_of_fake_clients():
+    t = auth.LoginThrottle(per_client=3, global_budget=10_000)
+    for _ in range(3):
+        t.fail("attacker")
+    for i in range(6000):  # used to clear the whole table, resetting the attacker's count
+        t.fail(f"fake-{i}")
+    t.fail("attacker")
+    with pytest.raises(Exception, match="Too many"):
+        t.check("attacker")
+
+
+def test_global_failure_budget_and_ipv6_buckets():
+    t = auth.LoginThrottle(per_client=100, global_budget=5)
+    for i in range(5):
+        t.fail(f"client-{i}")
+    with pytest.raises(Exception, match="Too many"):
+        t.check("someone-new")
+    a = auth.throttle_key("2001:db8:1:2:aaaa::1")
+    assert a == auth.throttle_key("2001:db8:1:2:ffff::9") != auth.throttle_key("2001:db8:1:3::1")
+    assert auth.throttle_key("::ffff:203.0.113.7") == "203.0.113.7"
+
+
+def test_pdf_render_is_bounded_for_huge_pages():
+    from app.study.parse import parse_bytes
+
+    from .study_fixtures import make_pdf
+
+    huge = make_pdf("x").replace(b"/MediaBox [0 0 612 792]", b"/MediaBox [0 0 14400 14400]")
+    out = parse_bytes(huge, "pdf")  # ~2400 px render, not 28800x28800 (3.3 GB)
+    assert out["pages"] == 1

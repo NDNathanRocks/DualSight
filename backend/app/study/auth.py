@@ -6,6 +6,7 @@ Changing STUDY_PASSWORD (or STUDY_SECRET) invalidates every token. Failed logins
 import base64
 import hashlib
 import hmac
+import ipaddress
 import time
 from collections import deque
 from functools import lru_cache
@@ -16,6 +17,7 @@ from app.config import Settings
 
 MAX_FAILURES = 8
 FAILURE_WINDOW_S = 15 * 60
+GLOBAL_FAILURES = 60  # across all clients per window: slows a distributed guess to ~6k tries a day
 
 
 @lru_cache(maxsize=4)
@@ -48,23 +50,57 @@ def valid(s: Settings, token: str) -> bool:
     return hmac.compare_digest(want, sig)
 
 
+def throttle_key(client: str) -> str:
+    """One bucket per IPv6 /64 (one home or phone network), so rotating addresses inside it doesn't reset the count."""
+    try:
+        addr = ipaddress.ip_address(client)
+    except ValueError:
+        return client
+    if isinstance(addr, ipaddress.IPv6Address) and not addr.ipv4_mapped:
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr.ipv4_mapped or addr)
+
+
 class LoginThrottle:
-    def __init__(self):
+    """Per-client and app-wide failure budgets over a sliding window. Entries expire; they are never reset in bulk,
+    so flooding the table with fake clients can't wipe a real attacker's count. The app-wide budget can lock out new
+    sign-ins for a while during an attack, but devices already signed in keep working (tokens last 30 days)."""
+
+    MAX_KEYS = 5000
+
+    def __init__(self, per_client: int = MAX_FAILURES, global_budget: int = GLOBAL_FAILURES):
+        self.per_client, self.global_budget = per_client, global_budget
         self._fails: dict[str, deque[float]] = {}
+        self._all: deque[float] = deque()
+
+    def _prune(self, now: float) -> None:
+        while self._all and now - self._all[0] > FAILURE_WINDOW_S:
+            self._all.popleft()
+        for k in [k for k, q in self._fails.items() if not q or now - q[-1] > FAILURE_WINDOW_S]:
+            del self._fails[k]
+
+    @staticmethod
+    def _locked(q: deque[float] | None, limit: int, now: float) -> float:
+        recent = [t for t in (q or ()) if now - t <= FAILURE_WINDOW_S]
+        return FAILURE_WINDOW_S - (now - recent[-limit]) if len(recent) >= limit else 0.0
 
     def check(self, key: str) -> None:
-        q = self._fails.get(key)
         now = time.time()
-        while q and now - q[0] > FAILURE_WINDOW_S:
-            q.popleft()
-        if q and len(q) >= MAX_FAILURES:
+        wait = max(self._locked(self._fails.get(key), self.per_client, now), self._locked(self._all, self.global_budget, now))
+        if wait > 0:
             raise HTTPException(429, "Too many failed attempts. Try again in a few minutes.",
-                                headers={"Retry-After": str(int(FAILURE_WINDOW_S - (now - q[0])) + 1)})
+                                headers={"Retry-After": str(int(wait) + 1)})
 
     def fail(self, key: str) -> None:
-        self._fails.setdefault(key, deque()).append(time.time())
-        if len(self._fails) > 5000:
-            self._fails.clear()
+        now = time.time()
+        self._all.append(now)
+        self._fails.setdefault(key, deque(maxlen=self.per_client * 2)).append(now)
+        if len(self._fails) > self.MAX_KEYS:
+            self._prune(now)
+            # Still full of live entries: evict the clients with the FEWEST failures (oldest first among those), so a
+            # flood of one-off fake clients can't push out the one that is close to its limit.
+            while len(self._fails) > self.MAX_KEYS:
+                del self._fails[min(self._fails, key=lambda k: (len(self._fails[k]), self._fails[k][-1]))]
 
     def ok(self, key: str) -> None:
         self._fails.pop(key, None)

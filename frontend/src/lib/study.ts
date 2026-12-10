@@ -179,14 +179,18 @@ export const studyApi = {
   cards: (cid: string) => call<{ cards: Card[]; stats: CardStats }>(`/collections/${cid}/cards`),
   review: (id: string, grade: "again" | "good" | "easy") => call<{ box: number; due: number }>(`/cards/${id}/review`, json({ grade })),
   deleteCard: (id: string) => call(`/cards/${id}`, { method: "DELETE" }),
-  /** The original upload as a blob URL (the API needs the bearer token, so a plain link can't open it). */
-  fileUrl: async (docId: string): Promise<string> => {
+  /** The original upload as a blob URL (the API needs the bearer token, so a plain link can't open it).
+   *  A blob URL runs on THIS origin, where the token lives, so its type is re-derived from an allowlist: a file can
+   *  only ever open as a PDF, a raster image or plain text, never as HTML/SVG that could run script. */
+  fileUrl: async (docId: string): Promise<{ url: string; download: boolean }> => {
     const resp = await fetch(`${STUDY_API_URL}/api/study/documents/${docId}/file`, {
       headers: { Authorization: `Bearer ${getToken() ?? ""}` },
       cache: "no-store",
     });
     if (!resp.ok) throw new StudyError(`HTTP ${resp.status}`, resp.status);
-    return URL.createObjectURL(await resp.blob());
+    const type = safeViewType(resp.headers.get("content-type"));
+    const blob = new Blob([await resp.arrayBuffer()], { type });
+    return { url: URL.createObjectURL(blob), download: type === "application/octet-stream" };
   },
 };
 
@@ -258,6 +262,14 @@ export function splitCitations(text: string): ({ text: string } | { cite: string
   }
   if (last < text.length) out.push({ text: text.slice(last) });
   return out;
+}
+
+const VIEWABLE = ["application/pdf", "image/png", "image/jpeg", "image/webp", "text/plain"];
+
+/** Map a server content type to one that is safe to open from a same-origin blob; anything else downloads. */
+export function safeViewType(header: string | null): string {
+  const t = (header ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  return VIEWABLE.includes(t) ? t : "application/octet-stream";
 }
 
 export function fmtBytes(n: number): string {
