@@ -324,6 +324,7 @@ python scripts/bench.py                              # latency and cost
 | `AGENT_RERANKER` | backend | Optional cross-encoder for the agent's evidence check, e.g. `Xenova/ms-marco-MiniLM-L-6-v2` (~175 MB more RAM; off by default) |
 | `AGENT_MAX_ROUNDS` / `AGENT_MAX_TOOL_CALLS` / `AGENT_EVIDENCE_CAP` | backend | Agent search caps (default 3 / 12 / 6) |
 | `NEXT_PUBLIC_API_URL` | frontend (build time) | Backend URL as seen by the visitor's browser |
+| `NEXT_PUBLIC_STUDY_API_URL` | frontend (build time) | Optional: the study library backend (e.g. your Hugging Face Space). Shows the **Your documents** link and adds the URL to the page's CSP |
 
 If replies are marked **Simulated** with `upstream_error`, check which models your key can use at `https://api.groq.com/openai/v1/models`. Hover the **Live** marker on a reply to see the exact model that ran.
 
@@ -343,6 +344,7 @@ One instance keeps the semantic cache and rate limiter in memory. To run more th
 **Frontend on Vercel**
 1. Import the repo with **Root Directory** `frontend`.
 2. Set `NEXT_PUBLIC_API_URL=https://aegis-ai-race-api.onrender.com`. It is inlined at build time, so redeploy after changing it.
+3. *(Optional)* Set `NEXT_PUBLIC_STUDY_API_URL` once your study library Space is up ([`docs/study-deploy.md`](docs/study-deploy.md)). Without it, `/study` says the library isn't enabled.
 
 **Embedding on another site.** `?embed=true` hides the logo and header links, keeps the topic bar and message box, and posts the page height to the parent window:
 

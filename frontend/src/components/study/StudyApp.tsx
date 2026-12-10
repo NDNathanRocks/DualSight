@@ -158,7 +158,8 @@ export function StudyApp() {
     studyApi
       .status()
       .then((s) => setEnabled(s.enabled))
-      .catch(() => setEnabled(null));
+      // 404: the backend predates the study library (or isn't one). Anything else, e.g. a sleeping Space: unknown.
+      .catch((e) => setEnabled(e instanceof StudyError && e.status === 404 ? false : null));
     const t = getToken();
     if (tokenExpired(t)) {
       setToken(null);

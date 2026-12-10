@@ -8,9 +8,12 @@ const nextConfig: NextConfig = {
     const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
     // The private study library can live on a different backend (e.g. a Hugging Face Space).
     const study = process.env.NEXT_PUBLIC_STUDY_API_URL ?? "";
+    // `next dev` runs its hot-reload runtime through eval(); without this the page never hydrates locally.
+    // Production builds don't eval, so deployed sites keep the strict policy.
+    const devEval = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'", // Next injects inline bootstrap scripts
+      `script-src 'self' 'unsafe-inline'${devEval}`, // Next injects inline bootstrap scripts
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
