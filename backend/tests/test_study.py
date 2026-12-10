@@ -272,7 +272,7 @@ def test_llm_answers_are_cited_and_figures_checked(study_client, monkeypatch):
         calls.append(messages)
         ids = [ln[1:].split("]")[0] for ln in messages[1]["content"].split("\n") if ln.startswith("[doc_")]
         text = f"It yields 2 ATP [{ids[0]}]." if len(calls) > 1 else f"It yields 2 ATP and costs $4,500 [{ids[0]}]."
-        return Completion(json.dumps({"answer": text,
+        return Completion(json.dumps({"answer": text, "missing": "  the cost per molecule  ",
                                       "citations": [ids[0], "doc_fake#9"], "confidence": 0.9, "follow_ups": ["Where?"]}),
                           "groq", "test-model", 100, 20)
 
@@ -282,6 +282,26 @@ def test_llm_answers_are_cited_and_figures_checked(study_client, monkeypatch):
     assert "untrusted" in calls[0][0]["content"]
     assert ans["mode"] == "llm" and ans["citations"] and "doc_fake#9" not in ans["citations"]
     assert ans["unsupported"] == []
+    assert ans["missing"] == "the cost per molecule"  # the model's own completeness verdict drives the badge
+
+
+def test_follow_ups_never_suggest_the_gap_just_found():
+    from app.study.answer import _follow_ups
+
+    raw = ["What is the melting point of oxygen?", "What is the boiling point of oxygen?", 7, "  ", "Who named it?"]
+    assert _follow_ups(raw, "melting point") == ["What is the boiling point of oxygen?", "Who named it?"]
+    assert _follow_ups(raw, "") == [raw[0], raw[1], raw[4]]
+    assert _follow_ups("not a list", "x") == []
+
+
+def test_deleting_the_last_collection_leaves_a_fresh_one(study_client):
+    c = study_client
+    h = _login(c)
+    only = c.get("/api/study/collections", headers=h).json()
+    assert len(only) == 1
+    assert c.delete(f"/api/study/collections/{only[0]['id']}", headers=h).status_code == 200
+    after = c.get("/api/study/collections", headers=h).json()
+    assert len(after) == 1 and after[0]["id"] != only[0]["id"] and after[0]["documents"] == 0
 
 
 def test_flashcards_keep_only_grounded_cards(study_client, monkeypatch):

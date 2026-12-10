@@ -21,14 +21,18 @@ function Badge({ a }: { a: StudyAnswer }) {
   if (a.mode === "refused") return <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Not in your documents</span>;
   if (a.mode === "extractive")
     return <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">AI busy: showing passages</span>;
-  if (a.verdict === "partial") return <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Partly covered</span>;
+  // The answer model, having read the passages, judges completeness better than the search's coverage estimate.
+  const partial = a.missing !== undefined ? a.missing.trim() !== "" : a.verdict === "partial";
+  if (partial) return <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Partly covered</span>;
   return <span className="rounded-full bg-good/15 px-2 py-0.5 text-[11px] text-good">Backed by your documents</span>;
 }
 
 function Turn({ q, a, onCite, onAsk }: { q: string; a: StudyAnswer; onCite: (s: Source) => void; onAsk: (q: string) => void }) {
   const [clues, setClues] = useState(false);
-  const cited = a.sources.filter((s) => a.citations.includes(s.chunk_id));
-  const shown = cited.length ? cited : a.sources.slice(0, 3);
+  // Number sources in the order the answer cites them, so the list and the inline chips agree (1, 2, 3...).
+  const cited = a.citations.map((id) => a.sources.find((s) => s.chunk_id === id)).filter((s): s is Source => !!s);
+  const ordered = [...cited, ...a.sources.filter((s) => !cited.includes(s))];
+  const shown = cited.length ? cited : ordered.slice(0, 3);
   return (
     <article className="space-y-3">
       <div className="flex justify-end">
@@ -41,7 +45,10 @@ function Turn({ q, a, onCite, onAsk }: { q: string; a: StudyAnswer; onCite: (s: 
             <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] text-mute">Ignored an instruction in the question</span>
           )}
         </div>
-        <AnswerText text={a.answer} sources={a.sources} onCite={onCite} />
+        <AnswerText text={a.answer} sources={ordered} onCite={onCite} />
+        {a.mode === "llm" && a.missing?.trim() && (
+          <p className="mt-2 text-[12px] text-warn">Not in your documents: {a.missing.trim()}</p>
+        )}
         {a.unsupported.length > 0 && a.mode === "llm" && (
           <p className="mt-2 text-[12px] text-warn">Check these figures yourself: {a.unsupported.join("; ")}</p>
         )}
@@ -55,7 +62,7 @@ function Turn({ q, a, onCite, onAsk }: { q: string; a: StudyAnswer; onCite: (s: 
                 onClick={() => onCite(s)}
                 className="flex w-full items-baseline gap-2 rounded-xl border border-line px-3 py-2 text-left text-[13px] hover:border-agent/40"
               >
-                <span className="num shrink-0 text-agent">{a.sources.indexOf(s) + 1}</span>
+                <span className="num shrink-0 text-agent">{ordered.indexOf(s) + 1}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {s.doc_title} <span className="text-faint">· {s.section}{s.page ? ` · p.${s.page}` : ""}</span>
                 </span>

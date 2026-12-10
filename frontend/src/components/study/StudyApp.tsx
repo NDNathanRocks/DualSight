@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { StudyError, getToken, setToken, studyApi, tokenExpired, type Collection } from "@/lib/study";
 import { AskView } from "./AskView";
@@ -76,6 +76,17 @@ function CollectionPicker({
   onChanged: (select?: string) => void;
 }) {
   const current = cols.find((c) => c.id === cid);
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.open = false;
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
+  const shut = () => {
+    if (menu.current) menu.current.open = false;
+  };
   const add = async () => {
     const name = window.prompt("Name for the new collection (e.g. a course or module):")?.trim();
     if (!name) return;
@@ -83,6 +94,7 @@ function CollectionPicker({
     onChanged(c.id);
   };
   const rename = async () => {
+    shut();
     if (!current) return;
     const name = window.prompt("Rename collection:", current.name)?.trim();
     if (!name || name === current.name) return;
@@ -90,6 +102,7 @@ function CollectionPicker({
     onChanged();
   };
   const remove = async () => {
+    shut();
     if (!current) return;
     if (!window.confirm(`Delete "${current.name}" with all ${current.documents} documents, questions and flashcards? This can't be undone.`)) return;
     await studyApi.deleteCollection(current.id);
@@ -110,7 +123,7 @@ function CollectionPicker({
         ))}
         <option value="__new">+ New collection…</option>
       </select>
-      <details className="relative">
+      <details ref={menu} className="relative">
         <summary className="cursor-pointer list-none rounded-full px-2 py-1 text-mute hover:bg-raised" aria-label="Collection options">
           ⋯
         </summary>
@@ -181,8 +194,20 @@ export function StudyApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  const onCount = useCallback((n: number) => setReady(n), []);
-  const onDue = useCallback((n: number) => setDue(n), []);
+  const onCount = useCallback(
+    (n: number, total: number) => {
+      setReady(n);
+      setCols((cs) => cs.map((c) => (c.id === cid ? { ...c, documents: total } : c)));
+    },
+    [cid],
+  );
+  const onDue = useCallback(
+    (n: number) => {
+      setDue(n);
+      setCols((cs) => cs.map((c) => (c.id === cid ? { ...c, due: n } : c)));
+    },
+    [cid],
+  );
 
   if (enabled === false)
     return (
@@ -249,8 +274,13 @@ export function StudyApp() {
             </button>
           </div>
         )}
+        {!cid && !err && (
+          <p className="flex items-center justify-center gap-2 py-16 text-[13px] text-mute">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-agent" /> Opening your library…
+          </p>
+        )}
         {cid && tab === "ask" && <AskView cid={cid} hasDocs={ready > 0} onNeedDocs={() => setTab("library")} />}
-        {cid && tab === "library" && <LibraryView cid={cid} onCount={onCount} />}
+        {cid && tab === "library" && <LibraryView cid={cid} onCount={onCount} onCardsAdded={() => void loadCols(cid)} />}
         {cid && tab === "review" && <ReviewView cid={cid} onDue={onDue} />}
       </main>
     </div>

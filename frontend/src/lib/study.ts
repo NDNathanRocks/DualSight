@@ -45,6 +45,8 @@ export interface StudyAnswer {
   answer: string;
   citations: string[];
   confidence: number;
+  /** What the passages don't answer, per the answer model ("" = all of it). Absent on answers saved before it existed. */
+  missing?: string;
   follow_ups: string[];
   mode: AnswerMode;
   verdict: SufficiencyData["verdict"];

@@ -11,9 +11,10 @@ const STATUS: Record<StudyDoc["status"], string> = {
   ready: "Ready",
   error: "Failed",
 };
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const KIND: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "Slides", xlsx: "Sheet", image: "Photo", html: "Web", text: "Text" };
 
-function DocRow({ d, onChange, onCards }: { d: StudyDoc; onChange: () => void; onCards: (d: StudyDoc) => void }) {
+function DocRow({ d, carding, onChange, onCards }: { d: StudyDoc; carding: boolean; onChange: () => void; onCards: (d: StudyDoc) => void }) {
   const busy = d.status !== "ready" && d.status !== "error";
   const del = async () => {
     if (!window.confirm(`Delete "${d.title}"? Its flashcards are deleted too.`)) return;
@@ -32,18 +33,20 @@ function DocRow({ d, onChange, onCards }: { d: StudyDoc; onChange: () => void; o
             {busy && <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-agent align-middle" />}
             {STATUS[d.status]}
           </span>
-          {d.pages ? <span className="num">{d.pages} pages</span> : null}
-          {d.status === "ready" && <span className="num">{d.chunks} passages</span>}
-          {d.ocr_pages > 0 && <span>{d.ocr_pages} read by OCR</span>}
-          {d.flagged > 0 && <span title="Sentences that looked like instructions to an AI were removed">{d.flagged} suspicious lines removed</span>}
+          {d.pages && (d.kind !== "image" || d.pages > 1) ? <span className="num">{plural(d.pages, "page")}</span> : null}
+          {d.status === "ready" && <span className="num">{plural(d.chunks, "passage")}</span>}
+          {d.ocr_pages > 0 && <span>{d.kind === "image" && d.pages === 1 ? "read by OCR" : `${plural(d.ocr_pages, "page")} read by OCR`}</span>}
+          {d.flagged > 0 && (
+            <span title="Sentences that looked like instructions to an AI were removed">{plural(d.flagged, "suspicious line")} removed</span>
+          )}
           <span className="num">{fmtBytes(d.bytes)}</span>
         </p>
         {d.error && <p className="mt-1 text-[12px] text-bad">{d.error}</p>}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 text-[12px] sm:flex-row sm:items-center sm:gap-3">
         {d.status === "ready" && (
-          <button type="button" onClick={() => onCards(d)} className="text-agent hover:underline">
-            Make flashcards
+          <button type="button" disabled={carding} onClick={() => onCards(d)} className="text-agent hover:underline disabled:no-underline disabled:opacity-60">
+            {carding ? "Writing cards…" : "Make flashcards"}
           </button>
         )}
         {d.status === "error" && (
@@ -59,9 +62,19 @@ function DocRow({ d, onChange, onCards }: { d: StudyDoc; onChange: () => void; o
   );
 }
 
-export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: number) => void }) {
+export function LibraryView({
+  cid,
+  onCount,
+  onCardsAdded,
+}: {
+  cid: string;
+  onCount: (ready: number, total: number) => void;
+  onCardsAdded: () => void;
+}) {
   const [docs, setDocs] = useState<StudyDoc[] | null>(null);
-  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  // `progress` messages ("Reading them now…") clear themselves once every document is ready or failed.
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string; progress?: boolean } | null>(null);
+  const [carding, setCarding] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [url, setUrl] = useState("");
   const [drag, setDrag] = useState(false);
@@ -72,7 +85,7 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
     try {
       const d = await studyApi.documents(cid);
       setDocs(d);
-      onCount(d.filter((x) => x.status === "ready").length);
+      onCount(d.filter((x) => x.status === "ready").length, d.length);
     } catch (e) {
       setMsg({ tone: "bad", text: e instanceof StudyError ? e.message : "Couldn't load your documents." });
     }
@@ -85,6 +98,10 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
 
   // Poll while anything is still being read; stop as soon as everything is ready or failed.
   const pending = docs?.some((d) => d.status !== "ready" && d.status !== "error") ?? false;
+  // Runs on every fresh document list, so a file that was ready before the first poll also clears it.
+  useEffect(() => {
+    if (docs && !pending) setMsg((m) => (m?.progress ? null : m));
+  }, [docs, pending]);
   useEffect(() => {
     if (!pending) return;
     const t = window.setInterval(() => void load(), 2000);
@@ -104,7 +121,9 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
       setMsg(
         bad.length
           ? { tone: "bad", text: bad.map((b) => `${b.filename}: ${b.error}`).join(" · ") }
-          : { tone: "ok", text: `${ok} added${dup ? `, ${dup} already in this collection` : ""}. Reading them now…` },
+          : ok
+            ? { tone: "ok", text: `${ok} added${dup ? `, ${dup} already in this collection` : ""}. Reading them now…`, progress: true }
+            : { tone: "ok", text: dup === 1 ? "That file is already in this collection." : "Those files are already in this collection." },
       );
     } catch (e) {
       setMsg({ tone: "bad", text: e instanceof StudyError ? e.message : "Upload failed." });
@@ -121,7 +140,7 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
     setMsg(null);
     try {
       const r = await studyApi.addLink(cid, /^https?:\/\//i.test(u) ? u : `https://${u}`);
-      setMsg({ tone: "ok", text: r.duplicate ? "That page is already here." : "Page added. Reading it now…" });
+      setMsg(r.duplicate ? { tone: "ok", text: "That page is already here." } : { tone: "ok", text: "Page added. Reading it now…", progress: true });
       setUrl("");
     } catch (e) {
       setMsg({ tone: "bad", text: e instanceof StudyError ? e.message : "Couldn't fetch that page." });
@@ -132,16 +151,26 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
   };
 
   const cards = async (d: StudyDoc) => {
-    setMsg({ tone: "ok", text: `Writing flashcards from "${d.title}"…` });
+    if (carding) return;
+    setCarding(d.id);
+    setMsg({ tone: "ok", text: `Writing flashcards from "${d.title}"… this takes a few seconds.` });
     try {
       const r = await studyApi.makeCards(d.id, 15);
       setMsg(
         r.error
           ? { tone: "bad", text: r.error }
-          : { tone: "ok", text: `${r.added} flashcards added${r.skipped ? ` (${r.skipped} dropped: not supported by the text)` : ""}. Open Review to study them.` },
+          : r.added === 0
+            ? { tone: "bad", text: "No flashcards could be written from this document: the text may be too short or mostly figures." }
+            : {
+                tone: "ok",
+                text: `${plural(r.added, "flashcard")} added${r.skipped ? ` (${r.skipped} dropped: not supported by the text)` : ""}. Open Review to study them.`,
+              },
       );
+      onCardsAdded();
     } catch (e) {
       setMsg({ tone: "bad", text: e instanceof StudyError ? e.message : "Couldn't make flashcards." });
+    } finally {
+      setCarding(null);
     }
   };
 
@@ -161,7 +190,7 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
         className={`rounded-3xl border-2 border-dashed p-6 text-center ${drag ? "border-agent bg-agent/5" : "border-line"}`}
       >
         <p className="font-medium">Add notes, slides, readings or photos of pages</p>
-        <p className="mt-1 text-[13px] text-mute">PDF, Word, PowerPoint, Excel, text, Markdown, web pages and photos. Scans are read with OCR.</p>
+        <p className="mt-1 text-[13px] text-mute">PDF, Word, PowerPoint, Excel, text and web pages, plus photos and scans (JPG, PNG, HEIC, TIFF), read with OCR.</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button
             type="button"
@@ -198,7 +227,7 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="…or paste a link to a web page or PDF"
+            placeholder="…or paste a link"
             inputMode="url"
             aria-label="Link to add"
             className="min-w-0 flex-1 rounded-full border border-line bg-panel px-4 py-2 text-[14px] outline-none focus:border-agent/50"
@@ -222,7 +251,7 @@ export function LibraryView({ cid, onCount }: { cid: string; onCount: (ready: nu
       ) : (
         <ul className="space-y-2">
           {docs.map((d) => (
-            <DocRow key={d.id} d={d} onChange={() => void load()} onCards={(x) => void cards(x)} />
+            <DocRow key={d.id} d={d} carding={carding === d.id} onChange={() => void load()} onCards={(x) => void cards(x)} />
           ))}
         </ul>
       )}

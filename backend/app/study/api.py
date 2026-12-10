@@ -155,6 +155,8 @@ async def delete_collection(cid: str, request: Request) -> dict:
     study = _app(request)
     _collection(study, cid)
     await asyncio.to_thread(study.store.delete_collection, cid)
+    if not study.store.collections():  # never leave the app with nowhere to put documents
+        study.store.create_collection("My course")
     return {"ok": True}
 
 

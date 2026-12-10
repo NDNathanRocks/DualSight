@@ -5,6 +5,7 @@ Events (SSE), shaped like the race agent's so the same UI pieces render them:
     clues, tool_call, candidates, sufficiency, budget, evidence, status, answer, done | error
 """
 import asyncio
+import math
 import re
 import threading
 import time
@@ -91,6 +92,21 @@ def _extractive(question: str, sources: list[dict], reason: str) -> dict:
     }
 
 
+def _follow_ups(raw: Any, missing: str) -> list[str]:
+    """Suggested next questions, minus any that ask about what the documents were just found not to cover."""
+    gap = set(content_tokens(missing))
+    out = []
+    for f in raw if isinstance(raw, list) else []:
+        if not isinstance(f, str) or not f.strip():
+            continue
+        toks = set(content_tokens(f))
+        need = len(gap) if len(gap) <= 2 else math.ceil(0.6 * len(gap))  # short gaps ("melting point") must match fully
+        if gap and len(gap & toks) >= need:
+            continue
+        out.append(f.strip()[:160])
+    return out[:3]
+
+
 def _messages(question: str, sources: list[dict], style: str, notes: list[str], history: list[dict],
               feedback: list[str]) -> list[dict]:
     system = (
@@ -101,7 +117,9 @@ def _messages(question: str, sources: list[dict], style: str, notes: list[str], 
         "support and say plainly what is missing; never fill gaps from general knowledge. Copy figures exactly as the "
         f"passages give them. {STYLES.get(style, STYLES['concise'])} Use Markdown for formatting. Respond with one JSON "
         'object and nothing else: {"answer": string, "citations": [passage ids], "confidence": number between 0 and 1, '
-        '"follow_ups": [up to 3 short questions the student could ask next that these documents can answer]}'
+        '"missing": string (the part of the question the passages do not answer, in a few words; "" if they answer '
+        'all of it), "follow_ups": [up to 3 short questions the student could ask next that these documents can '
+        'answer]}'
     )
     ctx = "\n\n".join(f"[{s['chunk_id']}] (from \"{s['doc_title']}\", {s['section']})\n{s['text']}" for s in sources)
     prior = ""
@@ -193,9 +211,10 @@ async def ask(store: Store, index: LibraryIndex, llm: ProviderChain, embedder, c
                 conf = max(0.0, min(1.0, float(payload.get("confidence", 0.5))))
             except (TypeError, ValueError):
                 conf = 0.5
+            missing = str(payload.get("missing") or "").strip()[:200]
             result = {
-                "answer": answer, "citations": cites, "confidence": conf,
-                "follow_ups": [str(f)[:160] for f in payload.get("follow_ups", []) if isinstance(f, str)][:3],
+                "answer": answer, "citations": cites, "confidence": conf, "missing": missing,
+                "follow_ups": _follow_ups(payload.get("follow_ups", []), missing),
             }
             if not unsupported:
                 break
