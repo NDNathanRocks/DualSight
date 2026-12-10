@@ -76,7 +76,10 @@ def corpus_stats(runtime: Any, embedder: Any) -> CorpusStats:
                 continue
             base = re.sub(r"\(.*?\)", "", name)
             rows.append(TableRow(i, name, line.strip(), frozenset(stem(t) for t in content_tokens(base))))
-    stats = CorpusStats(stems, idf, math.log(1 + n), embedder.embed([c.text for c in chunks]), rows)
+    vecs = getattr(runtime, "vecs", None)  # precomputed chunk embeddings (the study library stores them)
+    if vecs is None or len(vecs) != n:
+        vecs = embedder.embed([c.text for c in chunks])
+    stats = CorpusStats(stems, idf, math.log(1 + n), vecs, rows)
     try:
         runtime._agent_stats = stats
     except AttributeError:  # pragma: no cover - frozen runtimes just recompute

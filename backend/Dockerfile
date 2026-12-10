@@ -10,6 +10,8 @@ RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml','rb'))['pr
  && /opt/venv/bin/pip install -r requirements.txt
 # Bake bge-small-en-v1.5 (ONNX) into the image: no network access or cold-start download at runtime.
 RUN /opt/venv/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
+# OCR models for the study library (~15 MB), baked in so the container never downloads at runtime.
+RUN /opt/venv/bin/python -c "from rapidocr import RapidOCR; RapidOCR()"
 # Bake the per-domain chunk vectors (index-<hash>.npy) so a cold container never embeds the corpus at 0.1 vCPU.
 COPY app ./app
 COPY data ./data

@@ -6,13 +6,15 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+    // The private study library can live on a different backend (e.g. a Hugging Face Space).
+    const study = process.env.NEXT_PUBLIC_STUDY_API_URL ?? "";
     const csp = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline'", // Next injects inline bootstrap scripts
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
+      "img-src 'self' data: blob:",
       "font-src 'self' data:",
-      `connect-src 'self' ${api}`,
+      `connect-src 'self' ${api} ${study}`.trim(),
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -26,6 +28,7 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          // camera=() doesn't affect <input capture> (the OS camera app), which is how the study page takes photos.
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },

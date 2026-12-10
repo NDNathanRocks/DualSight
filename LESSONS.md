@@ -2,6 +2,13 @@
 
 What failed, what surprised me, and what I'd do differently. Newest first.
 
+## The study library (2026-12)
+
+- **"Short question" is not "follow-up question".** The first version treated any question with under five content words as a follow-up and glued the previous question onto it, so "What is the boiling point of ethanol?" after a respiration question searched for respiration and got a muddled "partly covered" answer instead of a clean refusal. Only questions that lean on the last one (pronouns, "and…", "why…") now inherit its topic, with a test for both kinds.
+- **Citation ids look like numbers to a fact-checker.** The grounding check flagged "$2" because the answer's `[doc_9a2d…#2]` markers contain digits. Strip citation markers before checking figures.
+- **A login token can leak the password.** Signing tokens with a fast hash of the password would let anyone holding a token guess the password offline at hash speed. The signing key now comes from scrypt.
+- **Free hosting means durable storage is the hard part,** not compute. The free Space has plenty of RAM for OCR, but its disk is wiped on restart; a private dataset repo gives versioned storage for free, and the app refuses to start if that repo is public.
+
 ## The DualSight Agent (2026-12)
 
 **Writing the eval first changed the design.** The 52 questions were written before any agent code. The first version of the agent *lost* to the plain pipeline: 0.45 full-evidence rate against 0.70 on the development domains. It searched clue by clue and handed the model only what those searches found, which threw away passages the pipeline's whole-question search had already got right. The fix was structural, not a tuning knob: round 1 always includes the pipeline's own search, and the evidence set keeps those passages. Without the eval I'd have shipped a more elaborate system that was worse.

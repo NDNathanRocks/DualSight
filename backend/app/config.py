@@ -48,6 +48,27 @@ class Settings(BaseSettings):
     agent_max_tool_calls: int = 12
     agent_evidence_cap: int = 6
 
+    # --- Study library (app/study): a private, password-protected document Q&A for one person ---
+    # Disabled unless STUDY_PASSWORD is set. Everything below is free: local parsing/OCR/embeddings, Groq's free tier
+    # for answers, and (optionally) a private Hugging Face dataset repo as durable storage.
+    study_password: str | None = None
+    study_secret: str | None = None  # token-signing key; derived from the password when unset
+    study_data_dir: Path = BACKEND_DIR / ".study"
+    study_max_upload_mb: int = 25
+    study_max_pages: int = 400
+    study_parse_timeout_s: float = 180.0
+    study_token_days: int = 30
+    # Durable storage on hosts with an ephemeral disk (Hugging Face Spaces, Render): a PRIVATE HF dataset repo.
+    study_hf_repo: str | None = None  # e.g. "yourname/study-library"
+    study_hf_token: str | None = None  # a write token for that repo only (fine-grained)
+    # Extra OpenAI-compatible fallback used when both Groq models are rate-limited, e.g. Google AI Studio's free tier:
+    #   STUDY_FALLBACK_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+    #   STUDY_FALLBACK_MODEL=gemini-2.5-flash   STUDY_FALLBACK_API_KEY=...
+    # or a local server (llama.cpp / Ollama) for fully private use: http://localhost:11434/v1
+    study_fallback_base_url: str | None = None
+    study_fallback_model: str | None = None
+    study_fallback_api_key: str | None = None
+
     # --- Security ---
     trust_proxy: bool = False  # honour X-Forwarded-For only behind a proxy we control (TRUST_PROXY=1)
     trusted_proxy_hops: int = 1  # how many right-most XFF entries were appended by our own proxies

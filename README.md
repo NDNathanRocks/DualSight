@@ -34,6 +34,17 @@ The agent shows its work as it goes, so you can watch:
 
 The agent is on by default; **Options** can switch it off to save Groq capacity. Plain-language walkthrough: [`docs/how-it-works.md`](docs/how-it-works.md).
 
+## Your own study library (`/study`)
+
+The same agent, pointed at **your** course material. A private app at `/study`, behind one password:
+
+- **Upload anything you study from:** PDF, Word, PowerPoint, Excel, text and Markdown, web links, or a phone photo of a page. Scans and photos are read with local OCR (RapidOCR). Everything is parsed, embedded and searched inside your own server; no paid API.
+- **Ask:** answers come only from your documents, every claim carries a numbered chip that opens the exact passage (and the original file at that page). Off-topic questions get "I couldn't find this in your documents" instantly, without calling a model. Short follow-ups ("and why is that?") carry the previous topic.
+- **Review:** flashcards written from a document, kept only when the card names a passage it was given and its figures appear in that passage; spaced repetition (Leitner boxes) after that, no model involved.
+- **Robust on free tiers:** Groq → Groq's smaller model (a separate quota) → an optional Gemini or local Ollama fallback → if all are out, the best passages are shown, labelled, instead of an error.
+
+It runs free on a Hugging Face Space with your library kept in a private Hugging Face dataset (versioned, restored on restart), and installs on your phone's home screen. Setup, limits and security: [`docs/study-deploy.md`](docs/study-deploy.md).
+
 ## Why not just a chatbot with a big context window?
 
 For one short document, mostly it works: the plain chatbot here reads all ~3,000 tokens of a knowledge base and is often right. The agent earns its place when the answer must be auditable, when it might not be in the documents at all, or when the library doesn't fit in a prompt. From our own evaluation ([`docs/agent-eval.md`](docs/agent-eval.md)):
@@ -382,6 +393,8 @@ docs/              evaluation reports, benchmarks, security notes, design contra
 Security notes: [`docs/security.md`](docs/security.md). Agent roadmap (movie playground, uploads, trained reranker, private local mode): [`docs/agent-roadmap.md`](docs/agent-roadmap.md). What went wrong and what I'd change: [`LESSONS.md`](LESSONS.md). Design contract: [`docs/contract-v2.md`](docs/contract-v2.md).
 
 ## Known limitations
+
+- The study library is single-user, and its free hosting sleeps after 48 hours idle (about a minute to wake). Answers send the few relevant passages (not whole documents) to Groq, or to your fallback provider.
 
 - The knowledge bases are small and synthetic (6–8 documents, 12–14 chunks each). Invoice figures and nutrition values are made up for the demo.
 - The critic checks numbers and citations deterministically; it is not an LLM judge and will not catch subtle errors in free text.

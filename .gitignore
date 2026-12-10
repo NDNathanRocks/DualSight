@@ -13,3 +13,7 @@ node_modules/
 out/
 *.tsbuildinfo
 *.egg-info/
+
+# Private study library data (your uploaded documents and the SQLite library). Never commit.
+.study/
+backend/.study/

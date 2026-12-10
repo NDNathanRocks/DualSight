@@ -17,6 +17,14 @@ dependencies = [
   "pillow>=13.0.0",
   "filelock>=4.2.1",
   "certifi>=2026.10.19",
+  # Study library (app/study): local document parsing and OCR, all permissively licensed (BSD / MIT / Apache-2.0).
+  "python-multipart>=0.0.34",
+  "pypdfium2>=5.15",
+  "python-docx>=1.2",
+  "python-pptx>=1.0.2",
+  "openpyxl>=3.1.5",
+  "rapidocr>=3.10",
+  "huggingface_hub>=2.6",
 ]
 
 [project.optional-dependencies]
@@ -40,10 +48,11 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/test_answer_keys.py" = ["E501"]  # long literal answer strings
 "app/domains/nutrition.py" = ["E501"]  # regex row pattern
 "app/rag/corpus.py" = ["E501"]
+"app/study/*" = ["E501"]  # SQL strings and user-facing messages read better unwrapped
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["app", "app.agent", "app.api", "app.llm", "app.rag", "app.pipeline", "app.eval"]
+packages = ["app", "app.agent", "app.study", "app.api", "app.llm", "app.rag", "app.pipeline", "app.eval"]
