@@ -56,9 +56,11 @@ def throttle_key(client: str) -> str:
         addr = ipaddress.ip_address(client)
     except ValueError:
         return client
-    if isinstance(addr, ipaddress.IPv6Address) and not addr.ipv4_mapped:
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
         return str(ipaddress.ip_network(f"{addr}/64", strict=False))
-    return str(addr.ipv4_mapped or addr)
+    return str(addr)
 
 
 class LoginThrottle:

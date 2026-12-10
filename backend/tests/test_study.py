@@ -140,7 +140,8 @@ def study_client(tmp_path):
 
     s = Settings(groq_api_key=None, redis_url=None, database_url=None, embedding_backend="hashing",
                  study_password=PASSWORD, study_data_dir=tmp_path / "study", rate_limit_per_min=10_000)
-    with TestClient(create_app(s)) as c:
+    # A real IPv4 peer address: TestClient's default host "testclient" isn't an IP and once hid a login crash.
+    with TestClient(create_app(s), client=("203.0.113.7", 50000)) as c:
         yield c
 
 
@@ -359,6 +360,7 @@ def test_global_failure_budget_and_ipv6_buckets():
     a = auth.throttle_key("2001:db8:1:2:aaaa::1")
     assert a == auth.throttle_key("2001:db8:1:2:ffff::9") != auth.throttle_key("2001:db8:1:3::1")
     assert auth.throttle_key("::ffff:203.0.113.7") == "203.0.113.7"
+    assert auth.throttle_key("203.0.113.7") == "203.0.113.7"  # plain IPv4 (the common case) must not crash
 
 
 def test_pdf_render_is_bounded_for_huge_pages():
